@@ -39,6 +39,8 @@ const ICON = {
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   alert: '<svg viewBox="0 0 24 24"><path d="M12 8v5M12 16.5v.5"/></svg>',
   clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
+  bell: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>',
+  mic: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5"/></svg>',
 };
 
 /* ================= para ================= */
@@ -144,7 +146,7 @@ function emptyState(settings) {
     version: 1,
     settings: { currency: 'TRY', theme: 'system', remindDays: 5, notify: true, notifyHour: 9, ...(settings || {}) },
     categories: JSON.parse(JSON.stringify(DEFAULT_CATS)),
-    transactions: [], plans: [], overrides: {}, demo: false,
+    transactions: [], plans: [], overrides: {}, debts: [], reminders: [], demo: false,
   };
 }
 function normalize(s) {
@@ -160,6 +162,8 @@ function normalize(s) {
     transactions: Array.isArray(s.transactions) ? s.transactions.filter(t => t && t.date && Number.isFinite(+t.amount)).map(t => ({ ...t, amount: +t.amount })) : [],
     plans: Array.isArray(s.plans) ? s.plans.filter(p => p && p.id && p.start) : [],
     overrides: s.overrides && typeof s.overrides === 'object' ? s.overrides : {},
+    debts: Array.isArray(s.debts) ? s.debts.filter(d => d && d.id && d.person && Number.isFinite(+d.amount)).map(d => ({ ...d, amount: +d.amount, payments: Array.isArray(d.payments) ? d.payments : [] })) : [],
+    reminders: Array.isArray(s.reminders) ? s.reminders.filter(r => r && r.id && r.title && r.date) : [],
     demo: !!s.demo,
   };
 }
@@ -213,6 +217,15 @@ function seedDemo(s) {
     if (k === -2) add('income', 7500, 'Ek gelir', `${m}-16`, 'Serbest iş');
   }
   s.transactions = tx;
+  const D = n => ymd(addDays(new Date(), n));
+  s.debts = [
+    { id: uid(), person: 'Ahmet', dir: 'lent', amount: 2500, date: D(-20), due: D(10), note: 'Araba tamiri için', payments: [{ id: uid(), amount: 1000, date: D(-5) }], createdAt: Date.now() },
+    { id: uid(), person: 'Ayşe Hanım', dir: 'borrowed', amount: 1500, date: D(-40), due: D(-2), note: '', payments: [], createdAt: Date.now() },
+  ];
+  s.reminders = [
+    { id: uid(), title: 'Su ve elektrik sayacını oku', date: ymd(new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1)), time: '10:00', repeat: 'monthly', day: 1, done: false, note: '', createdAt: Date.now() },
+    { id: uid(), title: 'Araç muayenesi randevusu al', date: D(12), time: '11:00', repeat: 'none', day: +D(12).slice(8), done: false, note: '', createdAt: Date.now() },
+  ];
   s.demo = true;
 }
 
@@ -287,6 +300,53 @@ function planStats(p) {
   return { paid, paidAmt, remaining, remAmt, next };
 }
 
+/* ================= borçlar ve hatırlatıcılar ================= */
+// Borç: { id, person, dir: 'lent' (bana borçlu) | 'borrowed' (ben borçluyum), amount, date, due, note, payments: [{ id, amount, date }] }
+// Borçlar gelir/gider toplamlarına girmez; ayrı takip edilir.
+const debtPaid = d => (d.payments || []).reduce((s, p) => s + p.amount, 0);
+const debtLeft = d => Math.max(0, Math.round((d.amount - debtPaid(d)) * 100) / 100);
+const debtById = id => state.debts.find(d => d.id === id);
+function debtStatus(d) {
+  if (debtLeft(d) <= 0) return 'paid';
+  if (!d.due) return 'upcoming';
+  if (d.due < today()) return 'overdue';
+  return dayDiff(today(), d.due) <= state.settings.remindDays ? 'soon' : 'upcoming';
+}
+const DEBT_STATUS = { paid: 'Kapandı', overdue: 'Vadesi geçti', soon: 'Vadesi yaklaşıyor', upcoming: 'Açık' };
+// Hatırlatıcı: { id, title, date, time: 'SS:DD', repeat: none|daily|weekly|monthly|yearly, day, done, note }
+const REPEATS = { none: 'Tekrar yok', daily: 'Her gün', weekly: 'Her hafta', monthly: 'Her ay', yearly: 'Her yıl' };
+const remById = id => state.reminders.find(r => r.id === id);
+function nextRepeatDate(date, repeat, day) {
+  const d = parseD(date);
+  if (repeat === 'daily') return ymd(addDays(d, 1));
+  if (repeat === 'weekly') return ymd(addDays(d, 7));
+  if (repeat === 'monthly') { const y = d.getFullYear(), m = d.getMonth() + 1; return ymd(new Date(y, m, Math.min(day || d.getDate(), daysIn(y, m + 1)))); }
+  if (repeat === 'yearly') return ymd(new Date(d.getFullYear() + 1, d.getMonth(), Math.min(day || d.getDate(), daysIn(d.getFullYear() + 1, d.getMonth() + 1))));
+  return null;
+}
+const remAt = (date, time) => { const x = parseD(date); const [h, m] = String(time || '09:00').split(':').map(Number); x.setHours(h || 0, m || 0, 0, 0); return x; };
+function remStatus(r) {
+  if (r.done) return 'paid';
+  const at = remAt(r.date, r.time), now = new Date();
+  if (at < now) return 'overdue';
+  return dayDiff(today(), r.date) <= state.settings.remindDays ? 'soon' : 'upcoming';
+}
+const REM_STATUS = { paid: 'Tamamlandı', overdue: 'Zamanı geçti', soon: 'Yaklaşıyor', upcoming: 'Bekliyor' };
+function remWhenText(r) {
+  const d = dayDiff(today(), r.date);
+  const day = d === 0 ? 'Bugün' : d === 1 ? 'Yarın' : d === -1 ? 'Dün' : dateLabel(r.date, parseD(r.date).getFullYear() !== new Date().getFullYear());
+  return `${day} ${r.time}${r.repeat !== 'none' ? ' · ' + REPEATS[r.repeat] : ''}`;
+}
+// Tamamlanan tekrarlı hatırlatıcı bir sonraki tarihe geçer
+function completeReminder(r) {
+  if (r.repeat === 'none') { r.done = true; return; }
+  let n = nextRepeatDate(r.date, r.repeat, r.day);
+  while (n && remAt(n, r.time) < new Date()) n = nextRepeatDate(n, r.repeat, r.day);
+  r.date = n;
+}
+// Bildirimlerde kullanılan 32 bitlik sabit kimlik
+const hashId = str => { let h = 0; for (const c of str) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0; return 1e9 + (Math.abs(h) % 1e9); };
+
 /* ================= hatırlatma bildirimleri ================= */
 // Her kayıttan sonra önümüzdeki 60 günün bildirimleri baştan kurulur. Aynı güne düşen ödemeler tek
 // bildirimde toplanır (iOS en fazla 64 bekleyen bildirime izin verir).
@@ -326,14 +386,28 @@ async function syncReminders() {
       title: v.due.length ? (v.due.length > 1 ? `${v.due.length} ödemenin son günü` : `${v.due[0].plan.name} için son gün`) : `Yaklaşan ${n > 1 ? n + ' ödeme' : 'ödeme'}`,
       body: lines.join('\n'), smallIcon: 'ic_stat_kasa', extra: { tab: 'odemeler' },
     });
-    if (out.length >= 58) break;
+    if (out.length >= 36) break;
   }
   const late = overdueBefore(addMonths(cm, 1)).filter(o => o.plan.dir === 'expense');
   if (late.length) {
     const t = new Date(now); t.setHours(hour, 0, 0, 0); if (t <= now) t.setDate(t.getDate() + 1);
     out.push({ id: 1, schedule: { at: t, allowWhileIdle: true }, title: `${late.length} gecikmiş ödemen var`, body: list(late.slice(0, 4)), smallIcon: 'ic_stat_kasa', extra: { tab: 'odemeler' } });
   }
-  if (out.length) await Notif.schedule({ notifications: out });
+  // Serbest hatırlatıcılar (kendi saatinde) ve borç vadeleri
+  for (const r of state.reminders.filter(x => !x.done)) {
+    let d = r.date;
+    for (let i = 0; d && i < 8 && d <= horizon; i++, d = nextRepeatDate(d, r.repeat, r.day)) {
+      const when = remAt(d, r.time);
+      if (when <= now) continue;
+      out.push({ id: hashId(r.id + d), schedule: { at: when, allowWhileIdle: true }, title: r.title, body: r.note || 'Hatırlatıcı', smallIcon: 'ic_stat_kasa', extra: { tab: 'odemeler' } });
+    }
+  }
+  for (const db of state.debts.filter(x => debtLeft(x) > 0 && x.due && x.due <= horizon)) {
+    if (at(db.due) <= now) continue;
+    out.push({ id: hashId('debt' + db.id + db.due), schedule: { at: at(db.due), allowWhileIdle: true }, title: db.dir === 'lent' ? `${db.person} bugün ödemeli` : `${db.person} borcunun vadesi bugün`, body: `Kalan ${money(debtLeft(db))}`, smallIcon: 'ic_stat_kasa', extra: { tab: 'borclar' } });
+  }
+  out.sort((a, b) => a.schedule.at - b.schedule.at);
+  if (out.length) await Notif.schedule({ notifications: out.slice(0, 62) });
 }
 async function enableReminders() {
   if (!Notif) return false;
@@ -346,7 +420,7 @@ async function enableReminders() {
 const ui = {
   tab: 'ozet', period: 'month', anchor: today(), type: 'all', cat: 'all', showTable: false,
   payMonth: thisMonth(), payView: 'list', payYear: new Date().getFullYear(),
-  txScope: 'month', txMonth: thisMonth(), txType: 'all', txCat: 'all', txQ: '',
+  txScope: 'month', txMonth: thisMonth(), txType: 'all', txCat: 'all', txQ: '', debtView: 'open',
 };
 
 /* ================= dönem hesapları ================= */
@@ -488,7 +562,7 @@ function renderOzet() {
       <div id="trend" class="chart"></div>
     </div>
     <div class="card">
-      <div class="card-head"><div><h2>Yaklaşan ve geciken ödemeler</h2><p>Önümüzdeki 14 gün ve ödenmemiş geçmiş dönemler</p></div>
+      <div class="card-head"><div><h2>Yaklaşanlar</h2><p>Önümüzdeki 14 gün: ödemeler, hatırlatıcılar ve borç vadeleri</p></div>
         <button type="button" class="btn ghost sm" data-act="tab" data-tab="odemeler">Tümü</button></div>
       ${attentionHtml()}
     </div>
@@ -594,6 +668,18 @@ function drawTrend() {
   svgEl.addEventListener('pointerleave', () => { tip.hidden = true; $$('.hover-band', el).forEach(h => h.classList.remove('on')); });
 }
 function attentionHtml() {
+  return payAttentionHtml() + extraAttentionHtml();
+}
+// Önümüzdeki 14 gündeki hatırlatıcılar ve vadesi gelen borçlar
+function extraAttentionHtml() {
+  const lim = ymd(addDays(new Date(), 14));
+  const rems = state.reminders.filter(r => !r.done && r.date <= lim).sort((a, b) => remAt(a.date, a.time) - remAt(b.date, b.time));
+  const debts = state.debts.filter(d => debtLeft(d) > 0 && d.due && d.due <= lim).sort((a, b) => a.due.localeCompare(b.due));
+  if (!rems.length && !debts.length) return '';
+  return `${rems.length ? `<div class="list-head"><h2 style="font-size:14px">Hatırlatıcılar</h2><span>${rems.length}</span></div><ul class="list">${rems.slice(0, 4).map(remRow).join('')}</ul>` : ''}
+    ${debts.length ? `<div class="list-head"><h2 style="font-size:14px">Vadesi gelen borçlar</h2><span>${debts.length}</span></div><ul class="list">${debts.slice(0, 4).map(debtRow).join('')}</ul>` : ''}`;
+}
+function payAttentionHtml() {
   const t0 = today(), lim = ymd(addDays(new Date(), 14)), cm = thisMonth();
   const items = [...overdueBefore(cm)];
   for (const m of [cm, addMonths(cm, 1)]) for (const o of occsInMonth(m)) if (isOpen(o) && (o.status === 'overdue' || o.due <= lim)) items.push(o);
@@ -638,10 +724,11 @@ function renderOdemeler() {
     <div><div class="eyebrow">Düzenli ödemeler</div><h1>Ödemeler</h1><p>Kredi, kart, aidat ve faturaların; geçmiş ve gelecek aylarıyla.</p></div>
     <button type="button" class="btn primary" data-act="newPlan">${ICON.plus.replace('<svg', '<svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"')}Ödeme planı ekle</button>
   </div>
-  <div class="toolbar">${segHtml('payView', { list: 'Aylık liste', year: 'Yıllık tablo', plans: 'Planlar' }, ui.payView)}</div>`;
+  <div class="toolbar">${segHtml('payView', { list: 'Aylık liste', year: 'Yıllık tablo', plans: 'Planlar', reminders: 'Hatırlatıcılar' }, ui.payView)}</div>`;
   let body;
   if (ui.payView === 'year') body = payYearHtml();
   else if (ui.payView === 'plans') body = plansHtml();
+  else if (ui.payView === 'reminders') body = remindersHtml();
   else body = payListHtml();
   el.innerHTML = head + body;
 }
@@ -733,6 +820,69 @@ function plansHtml() {
       <div><span class="eyebrow">Aylık kalan</span><b>${money(Math.round(monthlyInc - monthlyExp), { sign: true })}</b></div>
     </div></div>
     <div class="plans">${cards}</div>`;
+}
+
+/* ================= BORÇLAR ================= */
+function debtRow(d) {
+  const st = debtStatus(d), left = debtLeft(d), paid = debtPaid(d);
+  const bits = [`${d.dir === 'lent' ? 'Verildi' : 'Alındı'} ${dateShort(d.date)}`];
+  if (d.due && st !== 'paid') { const n = dayDiff(today(), d.due); bits.push(n < 0 ? `vade ${-n} gün geçti` : n === 0 ? 'vade bugün' : `vade ${dateShort(d.due)} · ${n} gün kaldı`); }
+  if (paid > 0 && st !== 'paid') bits.push(`${money(paid)} ödendi`);
+  if (d.note) bits.push(d.note);
+  return `<li class="row">
+    <button type="button" class="row-main" data-act="editDebt" data-id="${d.id}">
+      <span class="mono ${d.dir === 'lent' ? 'income' : 'exp'}">${esc(initials(d.person))}</span>
+      <span class="row-text"><b>${esc(d.person)}</b><small>${esc(bits.join(' · '))}</small></span>
+      <span class="row-amt"><b>${money(st === 'paid' ? d.amount : left)}</b><span class="pill ${st}">${DEBT_STATUS[st]}</span></span>
+    </button>${st === 'paid' ? `<span class="pay-done">${ICON.check}</span>` : `<button type="button" class="btn sm pay-btn ${st === 'overdue' ? 'primary' : ''}" data-act="payDebt" data-id="${d.id}">Ödeme</button>`}</li>`;
+}
+function renderBorclar() {
+  const el = $('#view-borclar');
+  const open = state.debts.filter(d => debtLeft(d) > 0);
+  const lent = open.filter(d => d.dir === 'lent').reduce((s, d) => s + debtLeft(d), 0);
+  const borrowed = open.filter(d => d.dir === 'borrowed').reduce((s, d) => s + debtLeft(d), 0);
+  const show = ui.debtView === 'closed' ? state.debts.filter(d => debtLeft(d) <= 0) : ui.debtView === 'all' ? state.debts : open;
+  const sorted = show.slice().sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || b.date.localeCompare(a.date));
+  const block = (dir, title, sub) => {
+    const list = sorted.filter(d => d.dir === dir);
+    return `<div class="list-head"><h2>${title}</h2><span>${sub}</span></div>${list.length ? `<ul class="list">${list.map(debtRow).join('')}</ul>` : `<p class="muted small" style="margin:4px 6px 8px">Kayıt yok.</p>`}`;
+  };
+  el.innerHTML = `<div class="page-title">
+    <div><div class="eyebrow">Alacak ve borç</div><h1>Borçlar</h1><p>Kime ne kadar borç verdin, kimden aldın; ne kadarı geri ödendi.</p></div>
+    <button type="button" class="btn primary" data-act="newDebt">${ICON.plus.replace('<svg', '<svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"')}Borç ekle</button>
+  </div>
+  <div class="card"><div class="sumstrip">
+    <div><span class="eyebrow">Bana borçlu olanlar</span><b>${money(lent)}</b></div>
+    <div><span class="eyebrow">Benim borçlarım</span><b>${money(borrowed)}</b></div>
+    <div><span class="eyebrow">Net</span><b>${money(lent - borrowed, { sign: true })}</b></div>
+    <div><span class="eyebrow">Açık kayıt</span><b>${open.length}</b></div>
+  </div></div>
+  <div class="toolbar">${segHtml('debtView', { open: 'Açık', closed: 'Kapanan', all: 'Tümü' }, ui.debtView)}</div>
+  ${state.debts.length ? `<div class="card">
+    ${block('lent', 'Alacaklarım', 'bana borçlu olanlar')}
+    ${block('borrowed', 'Borçlarım', 'benim ödeyeceklerim')}
+  </div>` : `<div class="card"><div class="empty"><b>Henüz borç kaydı yok</b>Birine borç verdiğinde ya da birinden aldığında buraya ekle. Mikrofonla “Ahmet'e 2 bin lira borç verdim” demen de yeterli.<br><button type="button" class="btn primary" data-act="newDebt">Borç ekle</button></div></div>`}`;
+}
+
+/* ================= HATIRLATICILAR ================= */
+function remRow(r) {
+  const st = remStatus(r);
+  return `<li class="row">
+    <button type="button" class="row-main" data-act="editRem" data-id="${r.id}">
+      <span class="mono">${ICON.bell}</span>
+      <span class="row-text"><b>${esc(r.title)}</b><small>${esc(remWhenText(r))}${r.note ? ' · ' + esc(r.note) : ''}</small></span>
+      <span class="row-amt"><span class="pill ${st}">${REM_STATUS[st]}</span></span>
+    </button>${r.done ? `<span class="pay-done">${ICON.check}</span>` : `<button type="button" class="btn sm pay-btn ${st === 'overdue' ? 'primary' : ''}" data-act="doneRem" data-id="${r.id}">Tamam</button>`}</li>`;
+}
+function remindersHtml() {
+  const open = state.reminders.filter(r => !r.done).sort((a, b) => remAt(a.date, a.time) - remAt(b.date, b.time));
+  const done = state.reminders.filter(r => r.done).slice(-10).reverse();
+  return `<div class="card">
+    <div class="card-head"><div><h2>Hatırlatıcılar</h2><p>${isNative ? 'Zamanı gelince bildirim gönderilir.' : 'Bildirimler mobil uygulamada gelir; burada liste olarak görünür.'}</p></div>
+      <button type="button" class="btn primary sm" data-act="newRem">Hatırlatıcı ekle</button></div>
+    ${open.length ? `<ul class="list">${open.map(remRow).join('')}</ul>` : `<div class="empty"><b>Bekleyen hatırlatıcı yok</b>Örneğin “her ayın 1'inde sayaç oku” ya da “yarın saat 10'da kiracıyı ara”. Mikrofonla da kurabilirsin.</div>`}
+    ${done.length ? `<div class="list-head"><h2 style="font-size:14px">Tamamlananlar</h2><span>son ${done.length}</span></div><ul class="list">${done.map(remRow).join('')}</ul>` : ''}
+  </div>`;
 }
 
 /* ================= KAYITLAR ================= */
@@ -878,24 +1028,29 @@ function bindAmount(input) {
 const sym = () => SYMBOL[state.settings.currency] || '';
 
 /* ---- kayıt formu (yeni / düzenle) ---- */
-function txSheet(tx) {
+function txSheet(tx, draft) {
   const edit = !!tx;
-  let type = tx?.type || 'expense';
-  let cat = tx?.category || null;
+  const dv = tx || draft || {};
+  let type = dv.type || 'expense';
+  let cat = dv.category || null;
+  const dOcc = !edit && draft?.occKey ? occByKey(draft.occKey) : null;
   const plan = tx?.planId ? planById(tx.planId) : null;
   openSheet(`<form class="form" id="txForm" novalidate>
     <div class="sheet-head"><div><h3>${edit ? 'Kaydı düzenle' : 'Yeni kayıt'}</h3><p>${edit ? '' : 'Enter ile kaydet'}</p></div>
-      <button type="button" class="icon-btn" data-close aria-label="Kapat">${ICON.close}</button></div>
+      <div style="display:flex;gap:8px">${edit ? '' : `<button type="button" class="icon-btn" data-act="quick" data-listen="1" aria-label="Sesle ya da yazarak ekle" title="Sesle ekle">${ICON.mic.replace('width="22" height="22"', 'width="17" height="17"')}</button>`}
+      <button type="button" class="icon-btn" data-close aria-label="Kapat">${ICON.close}</button></div></div>
+    ${draft?.heard ? `<p class="note-box">Duyduğum: “${esc(draft.heard)}”. Kontrol edip kaydet.</p>` : ''}
     <div class="seg wide" id="f-type">
       <button type="button" data-v="expense"><i class="dot exp"></i>Gider</button>
       <button type="button" data-v="income"><i class="dot inc"></i>Gelir</button></div>
-    <label class="amount-field"><span class="cur">${esc(sym())}</span><input id="f-amount" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Tutar" value="${tx ? amountInputValue(tx.amount) : ''}"></label>
+    <label class="amount-field"><span class="cur">${esc(sym())}</span><input id="f-amount" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Tutar" value="${dv.amount ? amountInputValue(+dv.amount) : ''}"></label>
     <div class="field"><span>Kategori</span><div class="chips" id="f-cats"></div></div>
     <div class="row2">
-      <label class="field"><span>Tarih</span><input type="date" id="f-date" value="${tx?.date || today()}" required></label>
-      <label class="field"><span>Not</span><input type="text" id="f-note" placeholder="İsteğe bağlı" maxlength="80" value="${esc(tx?.note || '')}"></label>
+      <label class="field"><span>Tarih</span><input type="date" id="f-date" value="${dv.date || today()}" required></label>
+      <label class="field"><span>Not</span><input type="text" id="f-note" placeholder="İsteğe bağlı" maxlength="80" value="${esc(dv.note || '')}"></label>
     </div>
     ${plan ? `<p class="note-box">Bu kayıt <b>${esc(plan.name)}</b> planının ${monthLabel(tx.period)} ödemesidir. Silersen o ay “ödenmedi” görünür.</p>` : ''}
+    ${dOcc ? `<label class="check"><input type="checkbox" id="f-occ" checked><span>${esc(dOcc.plan.name)} planının ${monthLabel(dOcc.month)} ödemesi olarak işaretle<small>Ödemeler listesinde “${dOcc.plan.dir === 'income' ? 'Alındı' : 'Ödendi'}” görünür.</small></span></label>` : ''}
     ${edit ? '' : `<label class="check"><input type="checkbox" id="f-rec"><span>Her ay tekrarlar<small>Maaş, kira, abonelik gibi. Ödeme planı olarak eklenir; sonraki aylarda Ödemeler’de görünür.</small></span></label>`}
     <p class="err" id="f-err" hidden></p>
     <div class="sheet-actions">
@@ -914,7 +1069,7 @@ function txSheet(tx) {
     drawType(); drawCats();
     $('#f-type', el).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; type = b.dataset.v; drawType(); drawCats(); });
     $('#f-cats', el).addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b) return; cat = b.dataset.c; drawCats(); });
-    setTimeout(() => amt.focus(), 50);
+    if (!draft) setTimeout(() => amt.focus(), 50);
     if (edit) $('#f-del', el).addEventListener('click', async () => {
       if (!(await ask('Kayıt silinsin mi?', `${esc(tx.category)} · ${money(tx.amount)} kalıcı olarak silinecek.`))) { txSheet(tx); return; }
       state.transactions = state.transactions.filter(t => t.id !== tx.id);
@@ -933,6 +1088,7 @@ function txSheet(tx) {
         commit('Kayıt güncellendi');
         return;
       }
+      if (dOcc && $('#f-occ', el)?.checked) { markPaid(dOcc, amount, date, note); return; }
       const t = { id: uid(), type, amount, category: cat, date, note, createdAt: Date.now() };
       if ($('#f-rec', el).checked) {
         const kind = Object.entries(KINDS).find(([, k]) => k.cat === cat && (k.dir || 'expense') === type)?.[0] || (type === 'income' ? 'gelir' : 'diger');
@@ -1156,6 +1312,384 @@ function importData(text) {
   });
 }
 
+/* ---- borç formu ---- */
+function debtSheet(d, draft) {
+  const edit = !!d, v = d || draft || {};
+  let dir = v.dir || 'lent';
+  const people = [...new Set(state.debts.map(x => x.person))];
+  const pays = (d?.payments || []).slice().sort((a, b) => a.date.localeCompare(b.date));
+  openSheet(`<form class="form" id="debtForm" novalidate>
+    <div class="sheet-head"><div><h3>${edit ? 'Borcu düzenle' : 'Yeni borç'}</h3><p>${edit ? `Kalan: <b>${money(debtLeft(d))}</b> / ${money(d.amount)}` : 'Gelir ve gider toplamlarına katılmaz.'}</p></div>
+      <button type="button" class="icon-btn" data-close aria-label="Kapat">${ICON.close}</button></div>
+    ${draft?.heard ? `<p class="note-box">Duyduğum: “${esc(draft.heard)}”. Kontrol edip kaydet.</p>` : ''}
+    <div class="seg wide" id="d-dir"><button type="button" data-v="lent"><i class="dot inc"></i>Borç verdim</button><button type="button" data-v="borrowed"><i class="dot exp"></i>Borç aldım</button></div>
+    <label class="field"><span id="d-plbl">Kime?</span><input type="text" id="d-person" list="d-people" maxlength="40" placeholder="ör. Ahmet" value="${esc(v.person || '')}">
+      <datalist id="d-people">${people.map(p => `<option value="${esc(p)}">`).join('')}</datalist></label>
+    <label class="amount-field"><span class="cur">${esc(sym())}</span><input id="d-amount" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Tutar" value="${v.amount ? amountInputValue(+v.amount) : ''}"></label>
+    <div class="row2">
+      <label class="field"><span>Tarih</span><input type="date" id="d-date" value="${v.date || today()}"></label>
+      <label class="field"><span>Vade (isteğe bağlı)</span><input type="date" id="d-due" value="${v.due || ''}"><small>Vade günü hatırlatma gelir.</small></label>
+    </div>
+    <label class="field"><span>Not</span><input type="text" id="d-note" maxlength="80" placeholder="İsteğe bağlı" value="${esc(v.note || '')}"></label>
+    ${edit ? `<div class="field"><span>Geri ödemeler</span>
+      ${pays.length ? `<ul class="list">${pays.map(p => `<li class="row" style="padding:2px 0"><span class="row-text"><b>${money(p.amount)}</b><small>${dateLabel(p.date)}</small></span><button type="button" class="btn ghost sm" data-delpay="${p.id}">Sil</button></li>`).join('')}</ul>` : '<p class="muted small" style="margin:0">Henüz geri ödeme yok.</p>'}
+      ${debtLeft(d) > 0 ? `<button type="button" class="btn sm" id="d-addpay" style="align-self:flex-start">Geri ödeme ekle</button>` : ''}</div>` : ''}
+    <p class="err" id="d-err" hidden></p>
+    <div class="sheet-actions">
+      ${edit ? '<button type="button" class="btn ghost grow" id="d-del" style="color:var(--crit)">Sil</button>' : ''}
+      <button type="submit" class="btn primary block" style="flex:1">${edit ? 'Kaydet' : 'Borcu ekle'}</button>
+    </div></form>`, el => {
+    const amt = $('#d-amount', el); bindAmount(amt);
+    const drawDir = () => { $$('#d-dir button', el).forEach(b => b.classList.toggle('on', b.dataset.v === dir)); $('#d-plbl', el).textContent = dir === 'lent' ? 'Kime verdin?' : 'Kimden aldın?'; };
+    drawDir();
+    $('#d-dir', el).addEventListener('click', e => { const b = e.target.closest('button'); if (b) { dir = b.dataset.v; drawDir(); } });
+    if (!v.person) setTimeout(() => $('#d-person', el).focus(), 50);
+    if (edit) {
+      $('#d-del', el).addEventListener('click', async () => {
+        if (!(await ask('Borç silinsin mi?', `${esc(d.person)} · ${money(d.amount)} kaydı ve geri ödemeleri silinecek.`))) { debtSheet(d); return; }
+        state.debts = state.debts.filter(x => x.id !== d.id); commit('Borç silindi');
+      });
+      $$('[data-delpay]', el).forEach(b => b.addEventListener('click', () => { d.payments = d.payments.filter(p => p.id !== b.dataset.delpay); save(); render(); debtSheet(d); }));
+      $('#d-addpay', el)?.addEventListener('click', () => debtPaySheet(d));
+    }
+    $('#debtForm', el).addEventListener('submit', e => {
+      e.preventDefault();
+      const err = $('#d-err', el), fail = m => { err.textContent = m; err.hidden = false; };
+      const person = $('#d-person', el).value.trim().replace(/\s+/g, ' '), amount = parseAmount(amt.value);
+      const date = $('#d-date', el).value || today(), due = $('#d-due', el).value || null;
+      if (!person) return fail('Kişinin adını yaz.');
+      if (!(amount > 0)) return fail('Tutarı gir.');
+      const obj = { person, dir, amount, date, due, note: $('#d-note', el).value.trim() };
+      if (edit) { Object.assign(d, obj); commit('Borç güncellendi'); return; }
+      const nd = { id: uid(), payments: [], createdAt: Date.now(), ...obj };
+      state.debts.push(nd);
+      commit('Borç eklendi', 'Geri al', () => { state.debts = state.debts.filter(x => x.id !== nd.id); commit('Geri alındı'); });
+    });
+  });
+}
+function debtPaySheet(d, draft) {
+  const left = debtLeft(d);
+  openSheet(`<form class="form" id="dpForm" novalidate>
+    <div class="sheet-head"><div><h3>${esc(d.person)}: geri ödeme</h3><p>${d.dir === 'lent' ? 'Sana yapılan ödeme' : 'Senin yaptığın ödeme'} · kalan ${money(left)}</p></div>
+      <button type="button" class="icon-btn" data-close aria-label="Kapat">${ICON.close}</button></div>
+    ${draft?.heard ? `<p class="note-box">Duyduğum: “${esc(draft.heard)}”.</p>` : ''}
+    <label class="amount-field"><span class="cur">${esc(sym())}</span><input id="dp-amount" inputmode="decimal" autocomplete="off" aria-label="Tutar" value="${amountInputValue(draft?.amount || left)}"></label>
+    <label class="field"><span>Tarih</span><input type="date" id="dp-date" value="${draft?.date || today()}"></label>
+    <p class="err" id="dp-err" hidden></p>
+    <button type="submit" class="btn primary block">Ödemeyi kaydet</button></form>`, el => {
+    const amt = $('#dp-amount', el); bindAmount(amt);
+    $('#dpForm', el).addEventListener('submit', e => {
+      e.preventDefault();
+      const a = parseAmount(amt.value);
+      if (!(a > 0)) { const er = $('#dp-err', el); er.textContent = 'Tutarı gir.'; er.hidden = false; return; }
+      const p = { id: uid(), amount: Math.min(a, left), date: $('#dp-date', el).value || today() };
+      d.payments = [...(d.payments || []), p];
+      commit(debtLeft(d) <= 0 ? `${d.person}: borç kapandı` : `${d.person}: ${money(p.amount)} ödeme kaydedildi`, 'Geri al', () => { d.payments = d.payments.filter(x => x.id !== p.id); commit('Geri alındı'); });
+    });
+  });
+}
+
+/* ---- hatırlatıcı formu ---- */
+function reminderSheet(r, draft) {
+  const edit = !!r, v = r || draft || {};
+  openSheet(`<form class="form" id="remForm" novalidate>
+    <div class="sheet-head"><div><h3>${edit ? 'Hatırlatıcıyı düzenle' : 'Yeni hatırlatıcı'}</h3><p>${isNative ? 'Zamanı gelince bildirim gelir.' : 'Bildirimler mobil uygulamada gelir.'}</p></div>
+      <button type="button" class="icon-btn" data-close aria-label="Kapat">${ICON.close}</button></div>
+    ${draft?.heard ? `<p class="note-box">Duyduğum: “${esc(draft.heard)}”. Kontrol edip kaydet.</p>` : ''}
+    <label class="field"><span>Ne hatırlatılsın?</span><input type="text" id="r-title" maxlength="80" placeholder="ör. Kiracıyı ara" value="${esc(v.title || '')}"></label>
+    <div class="row2">
+      <label class="field"><span>Tarih</span><input type="date" id="r-date" value="${v.date || today()}"></label>
+      <label class="field"><span>Saat</span><input type="time" id="r-time" class="input" value="${v.time || pad(+state.settings.notifyHour || 9) + ':00'}"></label>
+    </div>
+    <label class="field"><span>Tekrar</span><select id="r-rep">${Object.entries(REPEATS).map(([k, l]) => `<option value="${k}" ${k === (v.repeat || 'none') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label class="field"><span>Not</span><input type="text" id="r-note" maxlength="80" placeholder="İsteğe bağlı" value="${esc(v.note || '')}"></label>
+    ${edit && r.done ? '<label class="check"><input type="checkbox" id="r-reopen"><span>Yeniden aç<small>Tamamlandı işaretini kaldırır.</small></span></label>' : ''}
+    <p class="err" id="r-err" hidden></p>
+    <div class="sheet-actions">
+      ${edit ? '<button type="button" class="btn ghost grow" id="r-del" style="color:var(--crit)">Sil</button>' : ''}
+      <button type="submit" class="btn primary block" style="flex:1">${edit ? 'Kaydet' : 'Hatırlatıcı kur'}</button>
+    </div></form>`, el => {
+    if (!v.title) setTimeout(() => $('#r-title', el).focus(), 50);
+    if (edit) $('#r-del', el).addEventListener('click', async () => {
+      if (!(await ask('Hatırlatıcı silinsin mi?', `“${esc(r.title)}” silinecek.`))) { reminderSheet(r); return; }
+      state.reminders = state.reminders.filter(x => x.id !== r.id); commit('Hatırlatıcı silindi');
+    });
+    $('#remForm', el).addEventListener('submit', e => {
+      e.preventDefault();
+      const err = $('#r-err', el), fail = m => { err.textContent = m; err.hidden = false; };
+      const title = $('#r-title', el).value.trim(), date = $('#r-date', el).value, time = $('#r-time', el).value || '09:00';
+      if (!title) return fail('Neyin hatırlatılacağını yaz.');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return fail('Tarih seç.');
+      const obj = { title, date, time, repeat: $('#r-rep', el).value, day: +date.slice(8), note: $('#r-note', el).value.trim() };
+      if (edit) { Object.assign(r, obj); if ($('#r-reopen', el)?.checked) r.done = false; commit('Hatırlatıcı güncellendi'); return; }
+      if (remAt(date, time) < new Date() && obj.repeat === 'none') return fail('Bu zaman geçmiş. İleri bir tarih ya da saat seç.');
+      state.reminders.push({ id: uid(), done: false, createdAt: Date.now(), ...obj });
+      if (isNative && state.settings.notify) enableReminders().catch(() => {});
+      commit(`Hatırlatıcı kuruldu: ${remWhenText(obj)}`);
+    });
+  });
+}
+
+/* ---- sesli / yazılı hızlı ekleme ---- */
+const SpeechP = plugin('SpeechRecognition');
+const WebSR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const voiceSupported = () => !!(SpeechP || WebSR);
+async function listen() {
+  if (SpeechP) {
+    const { available } = await SpeechP.available();
+    if (!available) throw new Error('Bu cihazda ses tanıma kullanılamıyor.');
+    let perm = await SpeechP.checkPermissions();
+    if (perm.speechRecognition !== 'granted') perm = await SpeechP.requestPermissions();
+    if (perm.speechRecognition !== 'granted') throw new Error('Mikrofon izni verilmedi. Telefon ayarlarından izin verebilirsin.');
+    const r = await SpeechP.start({ language: 'tr-TR', maxResults: 1, prompt: 'Söyle: “markete 450 lira harcadım”', partialResults: false, popup: true });
+    return (r.matches && r.matches[0]) || '';
+  }
+  return new Promise((resolve, reject) => {
+    const r = new WebSR();
+    r.lang = 'tr-TR'; r.interimResults = false; r.maxAlternatives = 1;
+    r.onresult = e => resolve(e.results[0][0].transcript);
+    r.onerror = e => reject(new Error(e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Mikrofon izni verilmedi.' : e.error === 'no-speech' ? 'Ses duyulmadı, tekrar dene.' : 'Ses tanınamadı, yazarak da ekleyebilirsin.'));
+    r.onend = () => resolve('');
+    r.start();
+  });
+}
+const QUICK_EXAMPLES = ['markete 450 lira harcadım', 'maaş 68 bin geldi', "Ahmet'e 2 bin lira borç verdim", "yarın saat 10'da kiracıyı aramayı hatırlat", 'dün benzine 1500 lira', "her ayın 1'inde sayaç okumayı hatırlat"];
+function routeCommand(cmd) {
+  if (cmd.kind === 'reminder') return reminderSheet(null, cmd);
+  if (cmd.kind === 'debt') return debtSheet(null, cmd);
+  if (cmd.kind === 'debtpay') { const d = debtById(cmd.debtId); return d ? debtPaySheet(d, cmd) : debtSheet(null, cmd); }
+  return txSheet(null, cmd);
+}
+function quickSheet(autoListen) {
+  openSheet(`<form class="form" id="qForm" novalidate>
+    <div class="sheet-head"><div><h3>Söyle ya da yaz</h3><p>Gelir, gider, borç ya da hatırlatıcı. Kaydetmeden önce kontrol edersin.</p></div>
+      <button type="button" class="icon-btn" data-close aria-label="Kapat">${ICON.close}</button></div>
+    <div class="voice-row">
+      <input type="text" id="q-text" autocomplete="off" placeholder="ör. markete 450 lira harcadım" aria-label="Ne oldu?">
+      ${voiceSupported() ? `<button type="button" class="mic-btn" id="q-mic" aria-label="Konuşarak söyle">${ICON.mic}</button>` : ''}
+    </div>
+    <p class="muted small" id="q-state" style="margin:-4px 0 0">${voiceSupported() ? 'Mikrofona dokun ve konuş.' : 'Bu tarayıcıda ses tanıma yok; yazarak ekleyebilirsin.'}</p>
+    <div class="chips">${QUICK_EXAMPLES.map(x => `<button type="button" class="chip" data-ex="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+    <button type="submit" class="btn primary block">Devam</button></form>`, el => {
+    const inp = $('#q-text', el), stateEl = $('#q-state', el), mic = $('#q-mic', el);
+    const go = () => { const t = inp.value.trim(); if (!t) { inp.focus(); return; } routeCommand(parseCommand(t)); };
+    $('#qForm', el).addEventListener('submit', e => { e.preventDefault(); go(); });
+    $$('[data-ex]', el).forEach(b => b.addEventListener('click', () => { inp.value = b.dataset.ex; inp.focus(); }));
+    const startListen = async () => {
+      if (!mic || mic.classList.contains('on')) return;
+      mic.classList.add('on'); stateEl.textContent = 'Dinliyorum…';
+      try {
+        const t = await listen();
+        mic.classList.remove('on');
+        if (!t) { stateEl.textContent = 'Ses duyulmadı, tekrar dene ya da yaz.'; return; }
+        inp.value = t; stateEl.textContent = `Duyduğum: “${t}”`;
+        setTimeout(go, 350);
+      } catch (e) { mic.classList.remove('on'); stateEl.textContent = e.message || 'Ses tanınamadı.'; }
+    };
+    mic?.addEventListener('click', startListen);
+    if (autoListen && mic) startListen(); else setTimeout(() => inp.focus(), 50);
+  });
+}
+
+/* ================= sesli / yazılı komut ayrıştırıcı ================= */
+// "markete 450 lira harcadım", "maaş 68 bin geldi", "Ahmet'e 2 bin borç verdim",
+// "yarın saat 10'da faturayı hatırlat" gibi cümleleri kayda çevirir. Sonuç her zaman düzenlenebilir
+// bir formda gösterilir; ayrıştırıcı yalnızca formu doldurur. Eşleştirme, Türkçe harfler ASCII'ye
+// çevrilmiş küçük harfli metin üzerinde yapılır (JS'de \b ve \w Türkçe harfleri tanımaz).
+const asc = s => String(s || '').toLocaleLowerCase('tr-TR').replace(/[çğıöşüâîû’]/g, c => ({ 'ç': 'c', 'ğ': 'g', 'ı': 'i', 'ö': 'o', 'ş': 's', 'ü': 'u', 'â': 'a', 'î': 'i', 'û': 'u', '’': "'" }[c]));
+const NUMW = { sifir: 0, bir: 1, iki: 2, uc: 3, dort: 4, bes: 5, alti: 6, yedi: 7, sekiz: 8, dokuz: 9, on: 10, yirmi: 20, otuz: 30, kirk: 40, elli: 50, altmis: 60, yetmis: 70, seksen: 80, doksan: 90 };
+const MONTH_IDX = { ocak: 0, subat: 1, mart: 2, nisan: 3, mayis: 4, haziran: 5, temmuz: 6, agustos: 7, eylul: 8, ekim: 9, kasim: 10, aralik: 11 };
+const WDAY_IDX = { pazar: 0, pazartesi: 1, sali: 2, carsamba: 3, persembe: 4, cuma: 5, cumartesi: 6 };
+const CAT_WORDS = [
+  ['Kredi kartı', /kredi karti|kart borcu|ekstre/],
+  ['Market', /market|migros|\bbim\b|a101|\bsok\b|carrefour|manav|bakkal|kasap|firin|ekmek|\bsut\b|alisveris|pazardan/],
+  ['Yeme-içme', /yemek|restoran|lokanta|kahve|kafe|cafe|doner|pizza|burger|\bcay\b|kahvalti|tatli/],
+  ['Ulaşım', /benzin|akaryakit|mazot|motorin|yakit|taksi|otobus|metro|dolmus|otopark|kopru|otoyol|\bhgs\b|\bogs\b|uber|istanbulkart|marmaray/],
+  ['Aidat', /aidat/],
+  ['Fatura', /elektrik|dogalgaz|dogal gaz|\bsu fatura|\bsuya\b|internet|telefon fatura|fatura|turkcell|vodafone|telekom/],
+  ['Kira', /\bkira/],
+  ['Sağlık', /eczane|ilac|doktor|hastane|muayene|\bdis\b|disci|saglik|tahlil/],
+  ['Eğitim', /okul|kurs|kitap|kirtasiye|egitim|dershane|universite/],
+  ['Giyim', /giyim|elbise|ayakkabi|pantolon|gomlek|\bmont\b|ceket|kazak|tisort|etek|canta/],
+  ['Eğlence', /sinema|konser|tiyatro|tatil|\boyun|eglence|\bmac\b/],
+  ['Abonelik', /netflix|spotify|youtube|disney|exxen|blutv|abonelik|amazon prime|icloud/],
+  ['Sigorta', /sigorta|kasko/], ['Vergi', /vergi|\bmtv\b|ceza|\bharc/],
+  ['Kredi', /kredi|taksit/],
+];
+const INC_CAT_WORDS = [['Maaş', /maas/], ['Prim / ikramiye', /prim|ikramiye/], ['Kira geliri', /kira/], ['Yatırım', /faiz|temettu|yatirim|hisse|\bfon\b|doviz/]];
+const STOP = new Set(['bana', 'ben', 'benim', 'borc', 'borcu', 'borcum', 'borcumu', 'borcunu', 'borclu', 'borcluyum', 'verdim', 'aldim', 'lira', 'tl', 'odunc', 'olarak', 'icin', 've', 'bir', 'geri', 'odedi', 'odedim', 'verdi', 'dun', 'bugun', 'yarin', 'kurus', 'alacak', 'alacagim', 'para', 'parasi', 'bin', 'yuz', 'milyon']);
+
+const trimTok = w => w.replace(/'.*$/, '').replace(/[.,!?;:]+$/, '');
+const numTokVal = w => (/^\d+(?:[.,]\d+)*$/.test(w) ? parseAmount(w) : (NUMW[w] ?? null));
+// Sayı dizileri: "68 bin", "2 bin 500", "iki yuz elli", "1.250,50", "3 bin bucuk"
+function findAmounts(s) {
+  const toks = s.split(/\s+/).filter(Boolean), out = [];
+  let i = 0;
+  while (i < toks.length) {
+    const w = trimTok(toks[i]);
+    if (numTokVal(w) == null && !/^(yuz|bin|milyon)$/.test(w)) { i++; continue; }
+    let total = 0, cur = 0, j = i, lastMul = 1, words = true;
+    for (; j < toks.length; j++) {
+      const t = trimTok(toks[j]), v = numTokVal(t);
+      if (v != null) { if (/\d/.test(t)) words = false; cur += v; }
+      else if (t === 'yuz') { cur = (cur || 1) * 100; lastMul = 100; }
+      else if (t === 'bin') { total += (cur || 1) * 1000; cur = 0; lastMul = 1000; }
+      else if (t === 'milyon') { total += (cur || 1) * 1e6; cur = 0; lastMul = 1e6; }
+      else if (t === 'bucuk') cur += lastMul >= 1000 ? lastMul / 2 : 0.5;
+      else break;
+      if (toks[j].includes("'")) { j++; break; } // "450'ye" gibi ekli sayı diziyi bitirir
+    }
+    const value = total + cur, next = trimTok(toks[j] || '');
+    const currency = /^(lira|liralik|lirasi|tl|try|kurus)$/.test(next) || (next === 'turk' && /^lira/.test(toks[j + 1] || ''));
+    if (value > 0) out.push({ value, words, currency });
+    i = Math.max(j, i + 1);
+  }
+  return out;
+}
+function pickAmount(s) {
+  const all = findAmounts(s);
+  const withCur = all.filter(a => a.currency);
+  if (withCur.length) return withCur[withCur.length - 1].value;
+  const pool = all.filter(a => !a.words || a.value >= 10);
+  return pool.length ? pool.reduce((a, b) => (b.value > a.value ? b : a)).value : null;
+}
+// Saat: "saat 10", "saat 10:30", "aksam 8", "3 bucukta", "sabah"
+function extractTime(s) {
+  let time = null;
+  const mod = (s.match(/\b(sabah|ogleden sonra|oglen|ogle|aksam|gece)\b/) || [])[1];
+  const m = s.match(/\bsaat\s*(\d{1,2})(?:[:.](\d{2}))?(\s*bucuk)?('\w*)?/) || s.match(/\b(\d{1,2})[:.](\d{2})\b('\w*)?/)
+    || (mod && s.match(new RegExp(mod + '\\s+(\\d{1,2})(?:[:.](\\d{2}))?(\\s*bucuk)?(\'\\w*)?')));
+  if (m) {
+    let h = +m[1];
+    const mi = m[2] && /^\d{2}$/.test(m[2]) ? +m[2] : (m[3] ? 30 : 0);
+    if (mod && /aksam|gece|ogleden/.test(mod) && h < 12) h += 12;
+    if (h <= 23 && mi <= 59) time = `${pad(h)}:${pad(mi)}`;
+    s = s.replace(m[0], ' ');
+  } else if (mod) time = { sabah: '09:00', aksam: '19:00', gece: '22:00' }[mod] || '12:00';
+  if (mod) s = s.replace(mod, ' ');
+  return { time, s };
+}
+// Tarih: bugun, yarin, dun, 3 gun once/sonra, pazartesi, ayin 15'i, 15 aralik, 15.12.2026
+function extractDate(s, future) {
+  const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+  const mk = (y, mo, d) => new Date(y, mo, Math.min(d, daysIn(y, mo + 1)));
+  let date = null, m;
+  const rules = [
+    [/\b(obur|oburgun|obursu|ertesi)\s*gun\b/, () => addDays(t0, 2)],
+    [/\b(evvelsi|onceki)\s*gun\b/, () => addDays(t0, -2)],
+    [/\bbugun\b/, () => t0], [/\byarin\b/, () => addDays(t0, 1)], [/\bdun\b/, () => addDays(t0, -1)],
+    [/\b(\d{1,2})\s*gun\s*(once|evvel)\b/, x => addDays(t0, -x[1])],
+    [/\b(\d{1,2})\s*gun\s*sonra\b/, x => addDays(t0, +x[1])],
+    [/\bhaftaya\b|\bgelecek hafta\b/, () => addDays(t0, 7)],
+    [/\b(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?\b/, x => mk(x[3] ? (x[3].length === 2 ? 2000 + +x[3] : +x[3]) : t0.getFullYear(), x[2] - 1, +x[1])],
+    [/\b(\d{1,2})('\w*)?\s+(ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik)\w*/, x => {
+      let d = mk(t0.getFullYear(), MONTH_IDX[x[3]], +x[1]);
+      if (future && d < t0) d = mk(d.getFullYear() + 1, d.getMonth(), +x[1]);
+      if (!future && d > t0) d = mk(d.getFullYear() - 1, d.getMonth(), +x[1]);
+      return d;
+    }],
+    [/\bayin\s+(\d{1,2})('\w*)?/, x => {
+      let d = mk(t0.getFullYear(), t0.getMonth(), +x[1]);
+      if (future && d < t0) d = mk(t0.getFullYear(), t0.getMonth() + 1, +x[1]);
+      return d;
+    }],
+    [/\b(pazartesi|sali|carsamba|persembe|cumartesi|cuma|pazar)(\s*gunu)?\b/, x => {
+      const diff = (WDAY_IDX[x[1]] - t0.getDay() + 7) % 7;
+      return future ? addDays(t0, diff || 7) : addDays(t0, diff ? diff - 7 : 0);
+    }],
+  ];
+  for (const [re, fn] of rules) if ((m = s.match(re))) { date = ymd(fn(m)); s = s.replace(m[0], ' '); break; }
+  return { date, s };
+}
+function extractRepeat(s) {
+  const map = [[/\bher\s+gun\b|\bher gun\b/, 'daily'], [/\bher\s+hafta\b|\bhaftalik\b/, 'weekly'], [/\bher\s+ay\b|\baylik\b/, 'monthly'], [/\bher\s+(yil|sene)\b|\byillik\b/, 'yearly']];
+  for (const [re, v] of map) if (re.test(s)) return { repeat: v, s: s.replace(re, ' ').replace(/\bher\b/, ' ') };
+  if (/\bher\s+ayin\b/.test(s)) return { repeat: 'monthly', s: s.replace(/\bher\s+/, ' ') };
+  return { repeat: 'none', s };
+}
+// Borçtaki kişi: önce kesme işaretli özel isim (Ahmet'e, Ayşe'den), sonra büyük harfle başlayan kelime
+function findPerson(orig) {
+  const toks = String(orig).replace(/[“”"]/g, ' ').replace(/’/g, "'").split(/\s+/).filter(Boolean);
+  const ok = c => c.length > 1 && !STOP.has(asc(c)) && !/\d/.test(c) && NUMW[asc(c)] == null;
+  for (const w of toks) {
+    const [base, suf] = w.split("'");
+    if (suf !== undefined && /^\p{L}+$/u.test(base) && ok(base)) return { name: base, suffix: asc(suf) };
+  }
+  for (const w of toks) { const c = trimTok(w); if (ok(c) && /^\p{Lu}/u.test(c)) return { name: c, suffix: '' }; }
+  const first = toks.map(trimTok).find(ok);
+  if (!first) return null;
+  const name = first.replace(/(ya|ye|dan|den|tan|ten)$/i, '');
+  return { name: name.charAt(0).toLocaleUpperCase('tr-TR') + name.slice(1), suffix: '' };
+}
+function guessCategory(s, type) {
+  const cats = state.categories[type];
+  const custom = cats.find(c => c.length > 2 && s.includes(asc(c)));
+  if (custom) return custom;
+  const hit = (type === 'income' ? INC_CAT_WORDS : CAT_WORDS).find(([c, re]) => re.test(s) && cats.includes(c));
+  if (hit) return hit[0];
+  const fb = type === 'income' ? 'Ek gelir' : 'Diğer';
+  return cats.includes(fb) ? fb : cats[0];
+}
+// "elektrik faturasını 980 ödedim" → bu ayın açık Elektrik ödemesi
+function matchPlanOcc(s, type) {
+  rebuildIdx();
+  const cm = thisMonth();
+  let best = null, score = 0;
+  for (const o of [...overdueBefore(cm), ...occsInMonth(cm)]) {
+    if (!isOpen(o) || o.plan.dir !== type) continue;
+    for (const n of [o.plan.name, KINDS[o.plan.kind]?.label].filter(Boolean).map(asc)) {
+      const words = n.split(/[\s/]+/).filter(w => w.length > 2);
+      if (!words.length) continue;
+      const hits = words.filter(w => s.includes(w.slice(0, Math.max(4, w.length - 2)))).length;
+      const sc = s.includes(n) ? 2 : hits / words.length;
+      if (sc >= 1 && sc > score) { best = o; score = sc; }
+    }
+  }
+  return best;
+}
+const capFirst = s => { s = String(s).trim(); return s.charAt(0).toLocaleUpperCase('tr-TR') + s.slice(1); };
+
+function parseCommand(text) {
+  const heard = String(text || '').trim().replace(/\s+/g, ' ');
+  const s0 = ' ' + asc(heard).replace(/₺\s*(\d)/g, '$1 lira ').replace(/(\d)\s*(tl|₺)\b/g, '$1 lira').replace(/(\d)(bin|lira)\b/g, '$1 $2') + ' ';
+  if (/hatirlat|hatirla\b|unutma|animsat/.test(s0)) {
+    const r = extractRepeat(s0), tm = extractTime(r.s), dt = extractDate(tm.s, true);
+    let date = dt.date;
+    const time = tm.time || `${pad(+state.settings.notifyHour || 9)}:00`;
+    if (!date) {
+      const now = new Date(), [h, mi] = time.split(':').map(Number);
+      date = h * 60 + mi <= now.getHours() * 60 + now.getMinutes() ? ymd(addDays(now, 1)) : today();
+    }
+    // Başlık özgün metinden: zaman/tekrar ifadeleri ve "hatırlat" kelimeleri çıkarılır
+    const drop = /^(bana|beni|lutfen|bunu|sunu|hatirlat\w*|hatirla|unutma|animsat\w*|kur|ekle|mi|misin|saat|her|gun|hafta|ay|ayin|yil|sene|bugun|yarin|dun|obur|oburgun|ertesi|sabah|aksam|gece|oglen|ogle|haftaya|pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar|gunu|\d+([:.]\d+)?('\w*)?|ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik|bucuk\w*)$/;
+    const title = heard.split(' ').filter(w => !drop.test(asc(w).replace(/[.,!?]+$/, ''))).join(' ').replace(/[.,!?]+$/, '');
+    return { kind: 'reminder', title: capFirst(title || 'Hatırlatma'), date, time, repeat: r.repeat, heard };
+  }
+  const dt = extractDate(extractTime(s0).s, false);
+  const rest = dt.s, date = dt.date && dt.date <= today() ? dt.date : today();
+  const amount = pickAmount(rest);
+  const open = state.debts.filter(d => debtLeft(d) > 0);
+  if (/odedi|odedim|geri verdi|geri aldim|kapatti|kapattim|borcumu|borcunu/.test(s0)) {
+    const d = open.find(x => s0.includes(asc(x.person).split(' ')[0]));
+    if (d) return { kind: 'debtpay', debtId: d.id, amount: amount ? Math.min(amount, debtLeft(d)) : debtLeft(d), date, heard };
+  }
+  if (/borc|odunc|alacagim|alacakliyim/.test(s0)) {
+    const p = findPerson(heard);
+    let dir = 'lent';
+    if (/borc aldim|odunc aldim|borcum|borclandim|borcluyum|\baldim/.test(s0)) dir = 'borrowed';
+    else if (/verdim|alacagim|alacakliyim|borclu/.test(s0)) dir = 'lent';
+    else if (p && /^n?[dt][ae]n$/.test(p.suffix)) dir = 'borrowed';
+    return { kind: 'debt', dir, person: p ? p.name : '', amount, date, heard };
+  }
+  const income = /maas|gelir|geldi|yatti|kazandim|tahsil|\bprim|ikramiye|sattim|satis|faiz|temettu|iade|para aldim|harclik aldim|kira aldim/.test(s0);
+  const type = income ? 'income' : 'expense';
+  const o = matchPlanOcc(s0, type);
+  return {
+    kind: 'tx', type, amount: amount || (o && !o.estimated ? o.amount : null),
+    category: o ? o.plan.category : guessCategory(s0, type), date, note: heard.slice(0, 80), occKey: o ? o.key : null, heard,
+  };
+}
+
 /* ================= olaylar ================= */
 function commit(msg, actionLabel, fn) {
   save();
@@ -1166,6 +1700,19 @@ function commit(msg, actionLabel, fn) {
 const actions = {
   tab: a => setTab(a.dataset.tab),
   add: () => txSheet(),
+  quick: a => quickSheet(a.dataset.listen === '1'),
+  newDebt: () => debtSheet(),
+  editDebt: a => { const d = debtById(a.dataset.id); if (d) debtSheet(d); },
+  payDebt: a => { const d = debtById(a.dataset.id); if (d) debtPaySheet(d); },
+  debtView: a => { ui.debtView = a.dataset.v; render(); },
+  newRem: () => reminderSheet(),
+  editRem: a => { const r = remById(a.dataset.id); if (r) reminderSheet(r); },
+  doneRem: a => {
+    const r = remById(a.dataset.id); if (!r) return;
+    const before = { date: r.date, done: r.done };
+    completeReminder(r);
+    commit(r.done ? 'Hatırlatıcı tamamlandı' : `Sonraki: ${remWhenText(r)}`, 'Geri al', () => { Object.assign(r, before); commit('Geri alındı'); });
+  },
   period: a => { ui.period = a.dataset.v; render(); },
   type: a => { ui.type = a.dataset.v; if (ui.cat !== 'all' && !allCategories(ui.type).includes(ui.cat)) ui.cat = 'all'; render(); },
   shift: a => { ui.anchor = shiftAnchor(ui.period, ui.anchor, +a.dataset.v); render(); },
@@ -1272,7 +1819,7 @@ document.addEventListener('submit', e => {
 });
 
 /* ================= çizim ================= */
-const TABS = ['ozet', 'odemeler', 'kayitlar', 'ayarlar'];
+const TABS = ['ozet', 'odemeler', 'borclar', 'kayitlar', 'ayarlar'];
 function setTab(t) {
   if (!TABS.includes(t)) t = 'ozet';
   ui.tab = t;
@@ -1292,7 +1839,7 @@ function render() {
   $('#banner').innerHTML = state.demo
     ? `<div class="banner"><p><b>Örnek verileri görüyorsun.</b> Uygulamayı denemen için hazırlandı; kendi kayıtlarına başlamak için örnekleri temizle.</p><button type="button" class="btn primary sm" data-act="clearDemo">Örnekleri temizle ve başla</button></div>`
     : '';
-  ({ ozet: renderOzet, odemeler: renderOdemeler, kayitlar: renderKayitlar, ayarlar: renderAyarlar })[ui.tab]();
+  ({ ozet: renderOzet, odemeler: renderOdemeler, borclar: renderBorclar, kayitlar: renderKayitlar, ayarlar: renderAyarlar })[ui.tab]();
 }
 let rz;
 window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (ui.tab === 'ozet') drawTrend(); }, 150); });
@@ -1325,6 +1872,7 @@ async function boot() {
   AppP.addListener('resume', () => { if (!sheet.open) render(); scheduleReminders(); });
 }
 boot();
+window.KasaDefteri = { parseCommand };
 
 if (!isNative && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol) && window.self === window.top) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));

@@ -12,6 +12,7 @@
     "assets": "capacitor-assets generate --android --ios --iconBackgroundColor '#2b3a8c' --iconBackgroundColorDark '#2b3a8c' --splashBackgroundColor '#f3f5f8' --splashBackgroundColorDark '#0e1116'"
   },
   "dependencies": {
+    "@capacitor-community/speech-recognition": "^8.0.0",
     "@capacitor/android": "^8.5.3",
     "@capacitor/app": "^8.1.2",
     "@capacitor/core": "^8.5.3",

@@ -18,6 +18,14 @@ cd www && python3 -m http.server 8080   # http://localhost:8080
   - *Yıllık tablo:* her plan için 12 ayın durumu ve tutarı; geçmiş ve gelecek yıllar arasında gezinme.
   - *Planlar:* taksit ilerlemesi, kalan taksit ve tutar, sonraki ödeme tarihi.
   - Değişken tutarlı faturalar (≈ tahmini tutar), taksit sayısı, aylık / 2-3-6 ayda bir / yıllık sıklık, talimat etiketi, dönem atlama, devam eden krediler için “geçmiş dönemler ödendi” seçeneği.
+- **Borçlar:** kime borç verdin, kimden aldın; kısmi geri ödemeler, kalan tutar, vade ve vadesi geçenler. Borçlar gelir/gider toplamlarına katılmaz.
+- **Hatırlatıcılar (Ödemeler → Hatırlatıcılar):** serbest metinli, tek seferlik ya da günlük / haftalık / aylık / yıllık tekrarlı; mobil uygulamada bildirim olarak gelir.
+- **Sesle / yazarak hızlı ekleme (üstteki mikrofon):** Türkçe cümleyi anlayıp doğru formu doldurur, kaydetmeden önce kontrol edersin. Örnekler:
+  - "markete 450 lira harcadım", "dün benzine 1500 lira", "maaş 68 bin geldi"
+  - "elektrik faturası 980 lira ödedim" (düzenli plandaki bu ayın ödemesini de kapatır)
+  - "Ahmet'e 2 bin lira borç verdim", "Ahmet 500 lira geri ödedi"
+  - "yarın saat 10'da kiracıyı aramayı hatırlat", "her ayın 1'inde sayaç okumayı hatırlat"
+  Ses tanıma mobil uygulamada cihazın kendi tanıyıcısıyla, web'de Chrome / Safari ile çalışır; desteklenmezse aynı kutuya yazabilirsin.
 - **Kayıtlar:** günlere göre gruplanmış liste, arama ve filtreler, düzenleme / silme, CSV (Excel) dışa aktarma.
 - **Ayarlar:** para birimi, açık / koyu tema, uyarı süresi, kategori yönetimi, JSON yedek alma / geri yükleme.
 
