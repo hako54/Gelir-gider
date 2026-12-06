@@ -29,6 +29,18 @@ cd www && python3 -m http.server 8080   # http://localhost:8080
 - **Kayıtlar:** günlere göre gruplanmış liste, arama ve filtreler, düzenleme / silme, CSV (Excel) dışa aktarma.
 - **Ayarlar:** para birimi, açık / koyu tema, uyarı süresi, kategori yönetimi, JSON yedek alma / geri yükleme.
 
+## Hesap ve bulut eşitleme (Supabase)
+
+Giriş yapan kullanıcının kayıtları Android, iPhone ve web'de aynı olur. Veriler önce cihazda tutulur (internet yokken de çalışır), bağlantı gelince kayıt bazında eşitlenir; aynı kayıt iki cihazda değiştiyse son değişiklik kazanır. İlk girişte cihazdaki mevcut kayıtlar hesaba aktarılır.
+
+Kurulum (bir kez):
+1. [supabase.com](https://supabase.com) → yeni proje (bölge: Frankfurt).
+2. SQL Editor → `supabase/kurulum.sql` dosyasının tamamını yapıştır → Run. (Tablo, satır güvenliği ve "hesabı sil" işlevi.)
+3. Authentication → URL Configuration → Site URL: `https://hako54.github.io/Gelir-gider/` (onay ve şifre yenileme bağlantıları buraya döner).
+4. Project Settings → API'deki Project URL ve **anon / publishable** anahtarı `www/js/config.js` içine yaz. Gizli `service_role` / `secret` anahtarı asla uygulamaya konmaz.
+
+Notlar: Her kullanıcı yalnızca kendi satırlarını görebilir (RLS). Ücretsiz Supabase projesi 7 gün hiç kullanılmazsa duraklatılır; panelden tek tıkla yeniden açılır, bu sırada uygulama cihazda çalışmaya devam eder. Mağazaya çıkarken kendi e-posta sunucunu (SMTP) bağlamak ve ücretli plana geçmek önerilir.
+
 ## Dosya yapısı
 
 ```

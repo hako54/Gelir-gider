@@ -171,6 +171,7 @@ let state;
 function save() {
   if (!store.write(JSON.stringify(state))) toast('Kaydedilemedi: tarayıcı depolaması kapalı ya da dolu.');
   scheduleReminders();
+  trackChanges();
 }
 
 /* ================= örnek veri ================= */
@@ -421,6 +422,7 @@ const ui = {
   tab: 'ozet', period: 'month', anchor: today(), type: 'all', cat: 'all', showTable: false,
   payMonth: thisMonth(), payView: 'list', payYear: new Date().getFullYear(),
   txScope: 'month', txMonth: thisMonth(), txType: 'all', txCat: 'all', txQ: '', debtView: 'open',
+  user: null, sync: null,
 };
 
 /* ================= dönem hesapları ================= */
@@ -950,6 +952,7 @@ function renderAyarlar() {
     <form class="inline-add" data-form="addCat" data-type="${type}"><input type="text" id="newcat-${type}" placeholder="Yeni kategori" maxlength="30" required><button class="btn" type="submit">Ekle</button></form></div>`;
   el.innerHTML = `<div class="page-title"><div><div class="eyebrow">Tercihler</div><h1>Ayarlar</h1><p>Görünüm, kategoriler ve yedekleme.</p></div></div>
   <div class="settings">
+    ${accountCard()}
     <div class="card">
       <h2>Genel</h2>
       <div class="setting"><div><b>Para birimi</b><p>Tutarlar bu birimle gösterilir.</p></div>
@@ -965,7 +968,7 @@ function renderAyarlar() {
     </div>
     <div class="card">
       <h2>Yedekleme</h2>
-      <p class="muted small">Verilerin yalnızca bu cihazda saklanır. Düzenli olarak yedek al; yedeği başka bir cihaza aktarabilirsin.</p>
+      <p class="muted small">${ui.user ? 'Kayıtların hesabınla bulutta da saklanıyor. İstersen ayrıca bir yedek dosyası alabilirsin.' : 'Verilerin yalnızca bu cihazda saklanır. Düzenli olarak yedek al ya da hesap oluşturup buluta eşitle.'}</p>
       <div class="btn-col">
         <button type="button" class="btn" data-act="exportJson">Yedeği indir (JSON)</button>
         <button type="button" class="btn" data-act="showBackup">Yedeği metin olarak göster / kopyala</button>
@@ -983,10 +986,10 @@ function renderAyarlar() {
       <h2>Veriler</h2>
       <p class="muted small">${state.transactions.length} kayıt · ${state.plans.length} ödeme planı${state.demo ? ' · örnek veriler yüklü' : ''}</p>
       <div class="btn-col">
-        <button type="button" class="btn" data-act="loadDemo">Örnek verileri yükle</button>
+        ${ui.user ? '' : '<button type="button" class="btn" data-act="loadDemo">Örnek verileri yükle</button>'}
         <button type="button" class="btn danger" data-act="wipe">Tüm verileri sil</button>
       </div>
-      <p class="muted small" style="margin-top:16px">Kasa Defteri 1.0 · Veriler cihazında kalır, hiçbir sunucuya gönderilmez.</p>
+      <p class="muted small" style="margin-top:16px">Kasa Defteri 1.1 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
     </div>
   </div>`;
 }
@@ -1690,6 +1693,304 @@ function parseCommand(text) {
   };
 }
 
+/* ================= hesap ve bulut eşitleme ================= */
+// Veriler her zaman önce cihazda tutulur (çevrimdışı çalışır). Giriş yapılınca her kayıt
+// (işlem, plan, borç, hatırlatıcı...) ayrı bir satır olarak Supabase'e gönderilir; cihazlar
+// birbirinin değişikliklerini kayıt bazında birleştirir, aynı kayıtta son değişiklik kazanır.
+const CFG = window.KASA_CONFIG || {};
+const WEB_URL = CFG.siteUrl || 'https://hako54.github.io/Gelir-gider/';
+const kv = {
+  async get(k) {
+    if (Prefs) { try { const { value } = await Prefs.get({ key: k }); if (value != null) return value; } catch { /* localStorage'a düş */ } }
+    try { return localStorage.getItem(k); } catch { return null; }
+  },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* yoksay */ } if (Prefs) Prefs.set({ key: k, value: v }).catch(() => {}); },
+  del(k) { try { localStorage.removeItem(k); } catch { /* yoksay */ } if (Prefs) Prefs.remove({ key: k }).catch(() => {}); },
+};
+let SB = null;
+try {
+  if (CFG.supabaseUrl && CFG.supabaseKey && window.supabase) {
+    SB = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, {
+      auth: {
+        persistSession: true, autoRefreshToken: true, detectSessionInUrl: !isNative, storageKey: 'kasadefteri.auth',
+        storage: Prefs ? { getItem: k => kv.get(k), setItem: (k, v) => kv.set(k, v), removeItem: k => kv.del(k) } : undefined,
+      },
+    });
+  }
+} catch { SB = null; }
+
+const META_KEY = 'kasadefteri.sync';
+let meta = null; // { uid, lastPull, snap: {anahtar: özet}, dirty: {anahtar: zaman}, initial, wasDemo, at }
+async function loadMeta() { try { meta = JSON.parse((await kv.get(META_KEY)) || 'null'); } catch { meta = null; } }
+function saveMeta() { if (meta) kv.set(META_KEY, JSON.stringify(meta)); else kv.del(META_KEY); }
+
+const LISTS = { tx: 'transactions', plan: 'plans', debt: 'debts', rem: 'reminders' };
+const SYNC_SET = ['currency', 'remindDays']; // tema, bildirim ve saat her cihazın kendi tercihi
+const syncSettings = (src, fb = {}) => Object.fromEntries(SYNC_SET.map(k => [k, src?.[k] ?? fb[k]]));
+function toItems(s) {
+  const m = new Map();
+  for (const [kind, list] of Object.entries(LISTS)) for (const x of s[list]) m.set(kind + '|' + x.id, x);
+  for (const [k, v] of Object.entries(s.overrides)) m.set('ovr|' + k, v);
+  m.set('cats|all', s.categories);
+  m.set('set|all', syncSettings(s.settings));
+  return m;
+}
+function hh(o) {
+  const s = JSON.stringify(o) || '';
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = (Math.imul(h, 33) ^ s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36) + '.' + s.length.toString(36);
+}
+const splitKey = k => { const i = k.indexOf('|'); return [k.slice(0, i), k.slice(i + 1)]; };
+// Sunucudan gelen veriyi uygulamanın beklediği biçime getirir (bozuksa null)
+function cleanItem(kind, data) {
+  if (data == null || typeof data !== 'object') return null;
+  if (LISTS[kind]) return normalize({ [LISTS[kind]]: [data] })[LISTS[kind]][0] || null;
+  if (kind === 'cats') return normalize({ categories: data }).categories;
+  if (kind === 'set') return syncSettings(data, state.settings);
+  if (kind === 'ovr') return data;
+  return null;
+}
+function applyItem(kind, id, data) { // data null → sil
+  if (LISTS[kind]) {
+    const arr = state[LISTS[kind]], i = arr.findIndex(x => x.id === id);
+    if (data == null) { if (i >= 0) arr.splice(i, 1); } else if (i >= 0) arr[i] = data; else arr.push(data);
+  } else if (kind === 'ovr') { if (data == null) delete state.overrides[id]; else state.overrides[id] = data; }
+  else if (kind === 'cats') { if (data) state.categories = data; }
+  else if (kind === 'set') { if (data) Object.assign(state.settings, data); }
+}
+// Her kayıttan sonra neyin değiştiğini bulur (özet karşılaştırması) ve gönderilecekler listesine ekler
+function trackChanges() {
+  if (!meta || !meta.uid) return;
+  if (state.demo) { if (!meta.wasDemo) { meta.wasDemo = true; saveMeta(); } return; }
+  if (meta.wasDemo) Object.assign(meta, { wasDemo: false, snap: {}, dirty: {}, lastPull: null, initial: true });
+  const now = Date.now(), cur = toItems(state);
+  let n = 0;
+  for (const [k, v] of cur) { const h = hh(v); if (meta.snap[k] !== h) { meta.snap[k] = h; meta.dirty[k] = now; n++; } }
+  for (const k of Object.keys(meta.snap)) if (!cur.has(k)) { delete meta.snap[k]; meta.dirty[k] = now; n++; }
+  if (n) { saveMeta(); queueSync(); }
+}
+
+let syncing = null, syncAgain = false, syncTimer = 0;
+function queueSync(delay = 1500) { clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(), delay); }
+const pendingCount = () => Object.keys(meta?.dirty || {}).length;
+function syncNow(manual) {
+  if (!SB || !ui.user || !meta?.uid || state.demo) return Promise.resolve(false);
+  if (syncing) { syncAgain = true; return syncing; }
+  ui.sync = 'busy'; paintSync();
+  syncing = (async () => {
+    try {
+      // 1) Diğer cihazlardaki değişiklikleri çek
+      let maxAt = meta.lastPull, changed = false;
+      const since = meta.lastPull ? new Date(new Date(meta.lastPull).getTime() - 60000).toISOString() : null;
+      for (let from = 0; ; from += 1000) {
+        let q = SB.from('items').select('kind,id,data,deleted,updated_at,server_at').order('server_at', { ascending: true }).range(from, from + 999);
+        if (since) q = q.gt('server_at', since);
+        const { data, error } = await q;
+        if (error) throw error;
+        for (const r of data) {
+          if (!maxAt || r.server_at > maxAt) maxAt = r.server_at;
+          const key = r.kind + '|' + r.id, local = meta.dirty[key], single = r.kind === 'cats' || r.kind === 'set';
+          if (local && local > +r.updated_at && !(meta.initial && single)) continue; // bu cihazdaki daha yeni; gönderilecek
+          const val = r.deleted ? null : cleanItem(r.kind, r.data);
+          if (!r.deleted && val == null) continue;
+          const h = val == null ? undefined : hh(val);
+          if (!local && meta.snap[key] === h) continue; // zaten aynı
+          applyItem(r.kind, r.id, val);
+          if (h) meta.snap[key] = h; else delete meta.snap[key];
+          delete meta.dirty[key];
+          changed = true;
+        }
+        if (data.length < 1000) break;
+      }
+      if (changed) {
+        rebuildIdx();
+        store.write(JSON.stringify(state));
+        scheduleReminders();
+        if (!sheet.open) render();
+      }
+      // 2) Bu cihazdaki değişiklikleri gönder
+      const keys = Object.keys(meta.dirty);
+      if (keys.length) {
+        const cur = toItems(state), stamp = { ...meta.dirty };
+        const rows = keys.map(k => {
+          const [kind, id] = splitKey(k), has = cur.has(k);
+          return { user_id: meta.uid, kind, id, data: has ? cur.get(k) : null, deleted: !has, updated_at: stamp[k] };
+        });
+        for (let i = 0; i < rows.length; i += 500) {
+          const { error } = await SB.from('items').upsert(rows.slice(i, i + 500), { onConflict: 'user_id,kind,id' });
+          if (error) throw error;
+        }
+        for (const k of keys) if (meta.dirty[k] === stamp[k]) delete meta.dirty[k];
+      }
+      Object.assign(meta, { lastPull: maxAt, initial: false, at: Date.now() });
+      saveMeta();
+      ui.sync = 'ok';
+      return true;
+    } catch (e) {
+      ui.sync = 'err';
+      if (manual) toast('Eşitlenemedi: ' + authMsg(e));
+      return false;
+    } finally {
+      saveMeta();
+      paintSync();
+    }
+  })().finally(() => { syncing = null; if (syncAgain) { syncAgain = false; queueSync(300); } });
+  return syncing;
+}
+function syncText() {
+  const p = pendingCount();
+  if (ui.sync === 'busy') return 'Eşitleniyor…';
+  if (ui.sync === 'err') return 'Eşitlenemedi; internet gelince yeniden denenecek.' + (p ? ` ${p} değişiklik bekliyor.` : '');
+  if (!meta?.at) return 'Henüz eşitlenmedi.';
+  const d = new Date(meta.at), t = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `Son eşitleme: ${ymd(d) === today() ? 'bugün ' + t : dateShort(ymd(d)) + ' ' + t}` + (p ? ` · ${p} değişiklik bekliyor` : '');
+}
+function paintSync() {
+  const el = $('#syncLine'); if (el) el.textContent = syncText();
+  const b = $('.sync-badge');
+  if (b) { b.hidden = !ui.user; b.dataset.state = ui.sync || 'ok'; b.title = syncText(); }
+}
+
+// Oturum değişiklikleri
+function startAccount(u) {
+  const other = meta?.uid && meta.uid !== u.id;
+  if (other || state.demo) { state = emptyState(state.settings); store.write(JSON.stringify(state)); scheduleReminders(); }
+  meta = { uid: u.id, lastPull: null, snap: {}, dirty: {}, initial: true, wasDemo: false, at: 0 };
+  trackChanges(); // bu cihazdaki mevcut kayıtlar hesaba aktarılır
+  saveMeta();
+  render();
+  syncNow().then(ok => toast(ok ? 'Hesabın bağlandı; kayıtların bu hesapla eşitlendi.' : 'Giriş yapıldı. Eşitleme internet gelince yapılacak.'));
+}
+function onAuth(ev, session) {
+  const u = session?.user || null;
+  ui.user = u ? (u.email || 'Hesap') : null;
+  if (ev === 'PASSWORD_RECOVERY') newPasswordSheet();
+  if (u) { if (!meta || meta.uid !== u.id) startAccount(u); else queueSync(200); }
+  if (ui.tab === 'ayarlar' && !sheet.open) render();
+  paintSync();
+}
+function initAuth() {
+  if (!SB) return;
+  // Oturum olayı içinde başka Supabase çağrısı yapılmaması için bir sonraki adıma ertelenir
+  SB.auth.onAuthStateChange((ev, session) => setTimeout(() => onAuth(ev, session), 0));
+  const kick = () => { if (ui.user && document.visibilityState === 'visible') queueSync(300); };
+  window.addEventListener('online', kick);
+  document.addEventListener('visibilitychange', kick);
+  setInterval(kick, 120000);
+}
+function authMsg(e) {
+  const m = String(e?.message || e || '');
+  if (/invalid login credentials/i.test(m)) return 'E-posta ya da şifre hatalı.';
+  if (/email not confirmed/i.test(m)) return 'E-posta adresin henüz onaylanmadı. Gelen kutundaki (gerekirse gereksiz klasöründeki) bağlantıya tıkla.';
+  if (/already registered|already been registered|user already exists/i.test(m)) return 'Bu e-postayla zaten bir hesap var; giriş yapabilirsin.';
+  if (/password.*(at least|6 char|short)/i.test(m)) return 'Şifre en az 6 karakter olmalı.';
+  if (/weak|pwned|easy to guess/i.test(m)) return 'Bu şifre çok kolay tahmin edilebilir; daha güçlü bir şifre seç.';
+  if (/invalid.*email|email.*invalid|unable to validate email/i.test(m)) return 'Geçerli bir e-posta adresi yaz.';
+  if (/rate limit|too many|security purposes/i.test(m)) return 'Çok fazla deneme yapıldı; birkaç dakika sonra tekrar dene.';
+  if (/failed to fetch|network|load failed|fetch/i.test(m)) return 'Sunucuya ulaşılamadı. İnternet bağlantını kontrol et.';
+  if (/jwt|token|session/i.test(m)) return 'Oturumun sona ermiş; çıkış yapıp yeniden giriş yap.';
+  return m || 'Bilinmeyen bir hata oluştu.';
+}
+
+/* ---- hesap pencereleri ---- */
+function authSheet(mode = 'in', email = '', note = '') {
+  const T = {
+    in: ['Giriş yap', 'Kayıtların tüm cihazlarında aynı olsun.', 'Giriş yap'],
+    up: ['Hesap oluştur', 'Bu cihazdaki mevcut kayıtların yeni hesabına aktarılır.', 'Hesap oluştur'],
+    reset: ['Şifremi unuttum', 'E-postana şifre yenileme bağlantısı göndereceğiz.', 'Bağlantı gönder'],
+  }[mode];
+  openSheet(`<form class="form" id="authForm" novalidate>
+    <div class="sheet-head"><div><h3>${T[0]}</h3><p>${T[1]}</p></div>
+      <button type="button" class="icon-btn" data-close aria-label="Kapat">${ICON.close}</button></div>
+    ${note ? `<p class="note-box">${note}</p>` : ''}
+    <label class="field"><span>E-posta</span><input type="email" id="a-email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" maxlength="120" value="${esc(email)}"></label>
+    ${mode !== 'reset' ? `<label class="field"><span>Şifre</span><input type="password" id="a-pass" autocomplete="${mode === 'up' ? 'new-password' : 'current-password'}" maxlength="72" placeholder="${mode === 'up' ? 'En az 6 karakter' : ''}"></label>` : ''}
+    <p class="err" id="a-err" hidden></p>
+    <button type="submit" class="btn primary block" id="a-go">${T[2]}</button>
+    <div class="auth-links">
+      ${mode === 'in' ? '<button type="button" class="linkbtn" data-mode="up">Hesabın yok mu? <b>Hesap oluştur</b></button><button type="button" class="linkbtn" data-mode="reset">Şifremi unuttum</button>' : ''}
+      ${mode === 'up' ? '<button type="button" class="linkbtn" data-mode="in">Zaten hesabın var mı? <b>Giriş yap</b></button>' : ''}
+      ${mode === 'reset' ? '<button type="button" class="linkbtn" data-mode="in">Girişe dön</button>' : ''}
+    </div>
+    ${mode === 'up' ? '<p class="muted small">Kayıtların şifreli bağlantıyla gönderilir ve yalnızca senin hesabınla görülebilir.</p>' : ''}
+  </form>`, el => {
+    const em = $('#a-email', el), pw = $('#a-pass', el), err = $('#a-err', el), go = $('#a-go', el);
+    setTimeout(() => (email && pw ? pw : em).focus(), 50);
+    $$('[data-mode]', el).forEach(b => b.addEventListener('click', () => authSheet(b.dataset.mode, em.value.trim())));
+    const fail = m => { err.textContent = m; err.hidden = false; go.disabled = false; go.textContent = T[2]; };
+    $('#authForm', el).addEventListener('submit', async e => {
+      e.preventDefault();
+      const mail = em.value.trim(), pass = pw ? pw.value : '';
+      if (!/^\S+@\S+\.\S+$/.test(mail)) return fail('Geçerli bir e-posta adresi yaz.');
+      if (pw && pass.length < 6) return fail('Şifre en az 6 karakter olmalı.');
+      err.hidden = true; go.disabled = true; go.textContent = 'Bekle…';
+      try {
+        if (mode === 'in') {
+          const { error } = await SB.auth.signInWithPassword({ email: mail, password: pass });
+          if (error) throw error;
+          closeSheet();
+        } else if (mode === 'up') {
+          const { data, error } = await SB.auth.signUp({ email: mail, password: pass, options: { emailRedirectTo: WEB_URL } });
+          if (error) throw error;
+          if (data.user && Array.isArray(data.user.identities) && !data.user.identities.length) throw new Error('already registered');
+          if (data.session) closeSheet();
+          else authSheet('in', mail, `<b>${esc(mail)}</b> adresine bir onay bağlantısı gönderdik. Bağlantıya tıkladıktan sonra buradan giriş yap. E-posta gelmezse gereksiz (spam) klasörüne bak.`);
+        } else {
+          const { error } = await SB.auth.resetPasswordForEmail(mail, { redirectTo: WEB_URL });
+          if (error) throw error;
+          authSheet('in', mail, 'Şifre yenileme bağlantısını gönderdik. Bağlantıyı açınca yeni şifreni belirleyebilirsin.');
+        }
+      } catch (ex) { fail(authMsg(ex)); }
+    });
+  });
+}
+function newPasswordSheet() {
+  openSheet(`<form class="form" id="npForm" novalidate>
+    <div class="sheet-head"><div><h3>Yeni şifre belirle</h3><p>Bundan sonra bu şifreyle giriş yapacaksın.</p></div>
+      <button type="button" class="icon-btn" data-close aria-label="Kapat">${ICON.close}</button></div>
+    <label class="field"><span>Yeni şifre</span><input type="password" id="np-pass" autocomplete="new-password" maxlength="72" placeholder="En az 6 karakter"></label>
+    <p class="err" id="np-err" hidden></p>
+    <button type="submit" class="btn primary block">Şifreyi kaydet</button></form>`, el => {
+    setTimeout(() => $('#np-pass', el).focus(), 50);
+    $('#npForm', el).addEventListener('submit', async e => {
+      e.preventDefault();
+      const v = $('#np-pass', el).value, err = $('#np-err', el);
+      if (v.length < 6) { err.textContent = 'Şifre en az 6 karakter olmalı.'; err.hidden = false; return; }
+      const { error } = await SB.auth.updateUser({ password: v });
+      if (error) { err.textContent = authMsg(error); err.hidden = false; return; }
+      closeSheet(); toast('Şifren değiştirildi.');
+    });
+  });
+}
+async function signOut() {
+  if (!(await ask('Çıkış yapılsın mı?', 'Kayıtların bulutta kalır. Bu cihazdaki kopya silinir; yeniden giriş yapınca geri gelir.', 'Çıkış yap'))) return;
+  await syncNow();
+  if (pendingCount() && !(await ask('Gönderilmemiş değişiklikler var', `${pendingCount()} değişiklik internet olmadığı için buluta gönderilemedi. Şimdi çıkarsan bunlar kaybolur.`, 'Yine de çık'))) return;
+  try { await SB.auth.signOut({ scope: 'local' }); } catch { /* yerel oturum yine de temizlenir */ }
+  meta = null; saveMeta(); ui.user = null; ui.sync = null;
+  state = emptyState(state.settings); store.write(JSON.stringify(state)); scheduleReminders();
+  render(); paintSync(); toast('Çıkış yapıldı.');
+}
+async function deleteAccount() {
+  if (!(await ask('Hesabın silinsin mi?', 'Hesabın ve buluttaki tüm kayıtların kalıcı olarak silinir; bu işlem geri alınamaz. Bu cihazdaki kopya silinmez.', 'Hesabı kalıcı olarak sil'))) return;
+  const { error } = await SB.rpc('delete_account');
+  if (error) { toast('Hesap silinemedi: ' + authMsg(error)); return; }
+  try { await SB.auth.signOut({ scope: 'local' }); } catch { /* yoksay */ }
+  meta = null; saveMeta(); ui.user = null; ui.sync = null;
+  render(); paintSync(); toast('Hesabın ve buluttaki kayıtların silindi.');
+}
+function accountCard() {
+  const head = '<h2>Hesap ve eşitleme</h2>';
+  if (!SB) return `<div class="card">${head}<p class="muted small">Bulut eşitleme bu sürümde henüz açılmadı. Kayıtların yalnızca bu cihazda tutuluyor.</p></div>`;
+  if (!ui.user) return `<div class="card">${head}
+    <p class="muted small">Giriş yaparsan kayıtların telefonunda, iPhone'unda ve bilgisayarında aynı olur. Bu cihazdaki mevcut kayıtların hesabına aktarılır; internet yokken de çalışmaya devam eder.</p>
+    <div class="btn-col"><button type="button" class="btn primary" data-act="signIn">Giriş yap</button><button type="button" class="btn" data-act="signUp">Hesap oluştur</button></div></div>`;
+  return `<div class="card">${head}
+    <div class="setting"><div><b>${esc(ui.user)}</b><p id="syncLine">${syncText()}</p></div><button type="button" class="btn sm" data-act="syncNow">Şimdi eşitle</button></div>
+    <div class="btn-col"><button type="button" class="btn" data-act="signOut">Çıkış yap</button><button type="button" class="btn danger" data-act="delAccount">Hesabı sil</button></div></div>`;
+}
+
 /* ================= olaylar ================= */
 function commit(msg, actionLabel, fn) {
   save();
@@ -1698,6 +1999,11 @@ function commit(msg, actionLabel, fn) {
   if (msg) toast(msg, actionLabel, fn);
 }
 const actions = {
+  signIn: () => authSheet('in'),
+  signUp: () => authSheet('up'),
+  signOut: () => signOut(),
+  delAccount: () => deleteAccount(),
+  syncNow: () => syncNow(true).then(ok => ok && toast('Eşitlendi.')),
   tab: a => setTab(a.dataset.tab),
   add: () => txSheet(),
   quick: a => quickSheet(a.dataset.listen === '1'),
@@ -1769,7 +2075,7 @@ const actions = {
     state = emptyState(state.settings); commit('Defter hazır. İlk kaydını ekleyebilirsin.');
   },
   wipe: async () => {
-    if (!(await ask('Tüm veriler silinsin mi?', 'Bütün kayıtlar, ödeme planları ve kategoriler silinir. Bu işlem geri alınamaz.', 'Hepsini sil'))) return;
+    if (!(await ask('Tüm veriler silinsin mi?', `Bütün kayıtlar, ödeme planları ve kategoriler silinir${ui.user ? '; hesabın açık olduğu için tüm cihazlarından ve buluttan da silinir' : ''}. Bu işlem geri alınamaz.`, 'Hepsini sil'))) return;
     state = emptyState(state.settings); commit('Tüm veriler silindi');
   },
 };
@@ -1853,6 +2159,7 @@ setInterval(() => { if (today() !== lastDay) { lastDay = today(); if (!sheet.ope
 
 /* ================= başlat ================= */
 async function boot() {
+  await loadMeta();
   const raw = await store.read();
   if (raw) { try { state = normalize(JSON.parse(raw)); } catch { state = null; } }
   const first = !state;
@@ -1861,6 +2168,7 @@ async function boot() {
   applyTheme();
   ui.tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'ozet';
   render();
+  initAuth();
   if (!isNative) return;
   if (first && state.settings.notify) enableReminders().then(ok => ok && scheduleReminders()).catch(() => {});
   Notif.addListener('localNotificationActionPerformed', a => setTab(a.notification?.extra?.tab || 'odemeler'));

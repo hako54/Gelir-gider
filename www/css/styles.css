@@ -421,3 +421,9 @@ html.native .brand { pointer-events: none; }
   .mic-top { margin-left: auto; }
   .tabs button { padding: 6px 4px; }
 }
+
+/* ---------- hesap ---------- */
+.auth-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.linkbtn { background: none; border: 0; padding: 6px 0; color: var(--ink-2); font: inherit; font-size: 13.5px; cursor: pointer; }
+.linkbtn b { color: var(--accent); }
+.linkbtn:hover { color: var(--ink); }

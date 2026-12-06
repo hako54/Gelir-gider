@@ -5,7 +5,7 @@
   "description": "Gelir, gider ve düzenli ödeme takip uygulaması",
   "scripts": {
     "serve": "npx --yes http-server www -p 8080 -c-1",
-    "runtime": "cp node_modules/@capacitor/core/dist/capacitor.js www/js/capacitor.js",
+    "runtime": "cp node_modules/@capacitor/core/dist/capacitor.js www/js/capacitor.js && cp node_modules/@supabase/supabase-js/dist/umd/supabase.js www/js/supabase.js",
     "sync": "npm run runtime && cap sync",
     "android": "npm run sync && cap open android",
     "ios": "npm run sync && cap open ios",
@@ -20,7 +20,8 @@
     "@capacitor/ios": "^8.5.3",
     "@capacitor/local-notifications": "^8.3.1",
     "@capacitor/preferences": "^8.0.1",
-    "@capacitor/share": "^8.0.3"
+    "@capacitor/share": "^8.0.3",
+    "@supabase/supabase-js": "^2.120.0"
   },
   "devDependencies": {
     "@capacitor/assets": "^3.0.5",
