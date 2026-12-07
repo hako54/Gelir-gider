@@ -40,6 +40,8 @@ const ICON = {
   alert: '<svg viewBox="0 0 24 24"><path d="M12 8v5M12 16.5v.5"/></svg>',
   clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
   bell: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>',
+  eye: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  eyeOff: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.6 3.5M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/></svg>',
   mic: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5"/></svg>',
 };
 
@@ -47,7 +49,15 @@ const ICON = {
 const CURRENCIES = { TRY: 'Türk lirası (₺)', USD: 'ABD doları ($)', EUR: 'Euro (€)', GBP: 'İngiliz sterlini (£)' };
 const SYMBOL = { TRY: '₺', USD: '$', EUR: '€', GBP: '£' };
 const fmtCache = {};
+// Gizlilik: "Gelirleri gizle" ya da "Tüm tutarları gizle" açıkken tutarlar yıldızla gösterilir.
+// opts.inc → gelir ya da geliri ele veren bir tutar (toplam gelir, fark, gelir kaydı...).
+function masked(inc) {
+  const h = state.settings.hide;
+  return h === 'all' || (h === 'income' && !!inc);
+}
+const MASK = () => (SYMBOL[state.settings.currency] || '') + '****';
 function money(n, opts = {}) {
+  if (masked(opts.inc)) return MASK();
   const cur = state.settings.currency;
   const a = Math.abs(n);
   const dec = opts.dec ?? (Math.round(a * 100) % 100 ? 2 : 0);
@@ -58,7 +68,8 @@ function money(n, opts = {}) {
   return s;
 }
 const trNum = (n, d) => n.toLocaleString('tr-TR', { maximumFractionDigits: d });
-function compact(n) {
+function compact(n, inc) {
+  if (masked(inc)) return MASK();
   const a = Math.abs(n), sg = n < 0 ? '−' : '', sym = SYMBOL[state.settings.currency] || '';
   if (a >= 1e6) return `${sg}${sym}${trNum(a / 1e6, 1)} mn`;
   if (a >= 1e3) return `${sg}${sym}${trNum(a / 1e3, a < 1e4 ? 1 : 0)} bin`;
@@ -144,7 +155,7 @@ const DEFAULT_CATS = {
 function emptyState(settings) {
   return {
     version: 1,
-    settings: { currency: 'TRY', theme: 'system', remindDays: 5, notify: true, notifyHour: 9, ...(settings || {}) },
+    settings: { currency: 'TRY', theme: 'system', remindDays: 5, notify: true, notifyHour: 9, hide: 'none', ...(settings || {}) },
     categories: JSON.parse(JSON.stringify(DEFAULT_CATS)),
     transactions: [], plans: [], overrides: {}, debts: [], reminders: [], demo: false,
   };
@@ -373,7 +384,7 @@ async function syncReminders() {
     bucket(o.due).due.push(o);
     if (lead > 0) bucket(ymd(addDays(parseD(o.due), -lead))).soon.push(o);
   }
-  const list = (arr) => arr.map(o => `${o.plan.name} ${o.estimated ? '≈' : ''}${money(o.amount)}`).join(', ');
+  const list = (arr) => arr.map(o => `${o.plan.name} ${o.estimated ? '≈' : ''}${money(o.amount, { inc: o.plan.dir === 'income' })}`).join(', ');
   const at = d => { const x = parseD(d); x.setHours(hour, 0, 0, 0); return x; };
   const out = [];
   for (const [d, v] of [...days].sort((a, b) => a[0].localeCompare(b[0]))) {
@@ -503,7 +514,7 @@ function occRow(o, opts = {}) {
     <button type="button" class="row-main" data-act="occ" data-key="${o.key}">
       <span class="mono ${p.dir === 'income' ? 'income' : ''}">${esc(initials(p.name))}</span>
       <span class="row-text"><b>${esc(p.name)}</b><small>${esc(bits.join(' · '))}</small></span>
-      <span class="row-amt"><b class="${o.estimated ? 'est' : ''}">${o.estimated ? '≈ ' : ''}${money(o.amount)}</b>
+      <span class="row-amt"><b class="${o.estimated ? 'est' : ''}">${o.estimated ? '≈ ' : ''}${money(o.amount, { inc: p.dir === 'income' })}</b>
         <span class="pill ${o.status}">${statusLabel(o.status, p.dir)}</span></span>
     </button>${action}</li>`;
 }
@@ -542,10 +553,10 @@ function renderOzet() {
       ${navHtml('shift', r.label)}
     </div>
     <div class="kpis">
-      <div class="kpi"><div class="eyebrow"><i class="dot inc"></i>Gelir</div><div class="kpi-val">${money(cur.inc)}</div><small>${delta(cur.inc, prev.inc) || 'Seçili dönem'}</small></div>
+      <div class="kpi"><div class="eyebrow"><i class="dot inc"></i>Gelir</div><div class="kpi-val">${money(cur.inc, { inc: true })}</div><small>${masked(true) ? 'Gizli' : delta(cur.inc, prev.inc) || 'Seçili dönem'}</small></div>
       <div class="kpi"><div class="eyebrow"><i class="dot exp"></i>Gider</div><div class="kpi-val">${money(cur.exp)}</div><small>${delta(cur.exp, prev.exp) || avgTxt}</small></div>
-      <div class="kpi ${net < 0 ? 'neg' : net > 0 ? 'pos' : ''}"><div class="eyebrow">Fark</div><div class="kpi-val">${money(net, { sign: true })}</div><small>Gelir eksi gider</small></div>
-      <div class="kpi"><div class="eyebrow">Birikim oranı</div><div class="kpi-val">${rate == null ? '–' : '%' + trNum(rate * 100, 0)}</div><small>Farkın gelire oranı</small></div>
+      <div class="kpi ${net < 0 ? 'neg' : net > 0 ? 'pos' : ''}"><div class="eyebrow">Fark</div><div class="kpi-val">${money(net, { sign: true, inc: true })}</div><small>Gelir eksi gider</small></div>
+      <div class="kpi"><div class="eyebrow">Birikim oranı</div><div class="kpi-val">${rate == null ? '–' : masked(true) ? '%**' : '%' + trNum(rate * 100, 0)}</div><small>Farkın gelire oranı</small></div>
     </div>
     ${hint ? `<div class="hint">${hint}</div>` : ''}
   </div>
@@ -611,7 +622,7 @@ function drawTrend() {
   const showInc = mode !== 'expense', showExp = mode !== 'income', showNet = mode === 'all';
   if (ui.showTable) {
     el.innerHTML = `<div class="scroll-x"><table class="tbl"><thead><tr><th>Dönem</th>${showInc ? '<th>Gelir</th>' : ''}${showExp ? '<th>Gider</th>' : ''}${showNet ? '<th>Fark</th>' : ''}</tr></thead><tbody>
-      ${B.slice().reverse().map(b => `<tr><td>${esc(b.full)}</td>${showInc ? `<td>${money(b.inc)}</td>` : ''}${showExp ? `<td>${money(b.exp)}</td>` : ''}${showNet ? `<td class="${b.inc - b.exp < 0 ? 'neg' : ''}">${money(b.inc - b.exp, { sign: true })}</td>` : ''}</tr>`).join('')}
+      ${B.slice().reverse().map(b => `<tr><td>${esc(b.full)}</td>${showInc ? `<td>${money(b.inc, { inc: true })}</td>` : ''}${showExp ? `<td>${money(b.exp)}</td>` : ''}${showNet ? `<td class="${b.inc - b.exp < 0 ? 'neg' : ''}">${money(b.inc - b.exp, { sign: true, inc: true })}</td>` : ''}</tr>`).join('')}
       </tbody></table></div>`;
     return;
   }
@@ -633,7 +644,7 @@ function drawTrend() {
   for (let v = yMin; v <= yMax + step / 2; v += step) {
     const yy = y(v).toFixed(1);
     svg += `<line class="${Math.abs(v) < step / 2 ? 'zero' : 'grid'}" x1="${m.l}" x2="${W - m.r}" y1="${yy}" y2="${yy}"/>`;
-    svg += `<text x="${m.l - 8}" y="${+yy + 4}" text-anchor="end">${compact(v)}</text>`;
+    svg += `<text x="${m.l - 8}" y="${+yy + 4}" text-anchor="end">${compact(v, showInc || showNet)}</text>`;
   }
   const every = Math.ceil(36 / gw);
   B.forEach((b, i) => {
@@ -656,7 +667,7 @@ function drawTrend() {
     if (!r) return;
     const i = +r.dataset.i, b = B[i];
     $$('.hover-band', el).forEach(h => h.classList.toggle('on', +h.dataset.band === i));
-    tip.innerHTML = `<b>${esc(b.full)}</b>${showInc ? `<div><span><i class="dot inc"></i>Gelir</span><span>${money(b.inc)}</span></div>` : ''}${showExp ? `<div><span><i class="dot exp"></i>Gider</span><span>${money(b.exp)}</span></div>` : ''}${showNet ? `<div><span><i class="dot net"></i>Fark</span><span>${money(b.inc - b.exp, { sign: true })}</span></div>` : ''}`;
+    tip.innerHTML = `<b>${esc(b.full)}</b>${showInc ? `<div><span><i class="dot inc"></i>Gelir</span><span>${money(b.inc, { inc: true })}</span></div>` : ''}${showExp ? `<div><span><i class="dot exp"></i>Gider</span><span>${money(b.exp)}</span></div>` : ''}${showNet ? `<div><span><i class="dot net"></i>Fark</span><span>${money(b.inc - b.exp, { sign: true, inc: true })}</span></div>` : ''}`;
     tip.hidden = false;
     const scale = el.clientWidth / W;
     const cx = (m.l + gw * i + gw / 2) * scale;
@@ -702,7 +713,7 @@ function categoryHtml(r) {
   const total = rows.reduce((s, x) => s + x[1], 0), max = rows[0][1];
   if (rows.length > 9) { const rest = rows.slice(8).reduce((s, x) => s + x[1], 0); rows = [...rows.slice(0, 8), ['Diğer kategoriler', rest]]; }
   return `<ul class="catbars ${type}">${rows.map(([c, v]) => `<li><button type="button" ${c === 'Diğer kategoriler' ? 'disabled' : `data-act="setCat" data-v="${esc(c)}"`} aria-pressed="${ui.cat === c}">
-    <span class="lbl">${esc(c)}</span><span class="val num">${money(v)}<small>%${trNum(v / total * 100, 0)}</small></span>
+    <span class="lbl">${esc(c)}</span><span class="val num">${money(v, { inc: type === 'income' })}<small>%${trNum(v / total * 100, 0)}</small></span>
     <span class="track"><span class="fill" style="width:${Math.max(1.5, v / max * 100).toFixed(1)}%"></span></span></button></li>`).join('')}</ul>`;
 }
 function forecastHtml() {
@@ -715,7 +726,7 @@ function forecastHtml() {
     rows.push({ m, inc, exp });
   }
   return `<div class="scroll-x"><table class="tbl"><thead><tr><th>Ay</th><th>Gelir</th><th>Ödemeler</th><th>Kalan</th></tr></thead><tbody>
-    ${rows.map(r => `<tr><td>${monthLabel(r.m)}</td><td>${money(r.inc)}</td><td>${money(r.exp)}</td><td class="${r.inc - r.exp < 0 ? 'neg' : 'pos'}">${money(r.inc - r.exp, { sign: true })}</td></tr>`).join('')}
+    ${rows.map(r => `<tr><td>${monthLabel(r.m)}</td><td>${money(r.inc, { inc: true })}</td><td>${money(r.exp)}</td><td class="${r.inc - r.exp < 0 ? 'neg' : 'pos'}">${money(r.inc - r.exp, { sign: true, inc: true })}</td></tr>`).join('')}
   </tbody></table></div><p class="muted small" style="margin:10px 0 0">Değişken tutarlı faturalar (≈) son girilen tutarla hesaplanır.</p>`;
 }
 
@@ -759,7 +770,7 @@ function payListHtml() {
   <div class="card">
     <div class="list-head"><h2>Ödemeler</h2><span>${exp.length} kalem</span></div>
     ${exp.length ? `<ul class="list">${exp.map(o => occRow(o)).join('')}</ul>` : '<div class="empty">Bu ay planlı ödeme yok.</div>'}
-    ${inc.length ? `<div class="list-head"><h2>Gelirler</h2><span>${money(inc.reduce((s, o) => s + o.amount, 0))}</span></div><ul class="list">${inc.map(o => occRow(o)).join('')}</ul>` : ''}
+    ${inc.length ? `<div class="list-head"><h2>Gelirler</h2><span>${money(inc.reduce((s, o) => s + o.amount, 0), { inc: true })}</span></div><ul class="list">${inc.map(o => occRow(o)).join('')}</ul>` : ''}
   </div>`;
 }
 function payYearHtml() {
@@ -776,7 +787,7 @@ function payYearHtml() {
       if (!o) return '<td><span class="ycell none" aria-hidden="true"></span></td>';
       if (p.dir === 'expense' && o.status !== 'skipped') { totals[i].all += o.amount; if (isDone(o)) totals[i].paid += o.amount; }
       const mark = isDone(o) ? '✓' : o.status === 'overdue' ? '!' : o.status === 'skipped' ? '–' : '';
-      return `<td><button type="button" class="ycell ${o.status}" data-act="occ" data-key="${o.key}" title="${esc(p.name)} · ${monthLabel(m)} · ${statusLabel(o.status, p.dir)} · ${money(o.amount)}">${o.estimated ? '≈' : ''}${compact(o.amount)}<i>${mark}${p.count ? ` ${o.index}/${p.count}` : ''}</i></button></td>`;
+      return `<td><button type="button" class="ycell ${o.status}" data-act="occ" data-key="${o.key}" title="${esc(p.name)} · ${monthLabel(m)} · ${statusLabel(o.status, p.dir)} · ${money(o.amount, { inc: p.dir === 'income' })}">${o.estimated ? '≈' : ''}${compact(o.amount, p.dir === 'income')}<i>${mark}${p.count ? ` ${o.index}/${p.count}` : ''}</i></button></td>`;
     }).join('')}</tr>`).join('');
   return `<div class="card">
     <div class="card-head"><div class="toolbar">${nav}</div><p>Hücreye dokunarak ödendi işaretle ya da tutarı düzenle.</p></div>
@@ -806,11 +817,11 @@ function plansHtml() {
     const sched = `${FREQS[p.freq] || 'Her ay'}, ayın ${p.dueDay}. günü`;
     const left = p.count
       ? `<div><span>Kalan</span><b>${s.remaining} taksit</b></div><div><span>Kalan tutar</span><b>${money(s.remAmt)}</b></div>`
-      : `<div><span>Yıllık tutar</span><b>${p.variable ? '≈ ' : ''}${money(perMonth * 12)}</b></div><div><span>Sonraki</span><b>${s.next ? dateLabel(s.next.due) : '–'}</b></div>`;
+      : `<div><span>Yıllık tutar</span><b>${p.variable ? '≈ ' : ''}${money(perMonth * 12, { inc: p.dir === 'income' })}</b></div><div><span>Sonraki</span><b>${s.next ? dateLabel(s.next.due) : '–'}</b></div>`;
     return `<button type="button" class="plan" data-act="editPlan" data-id="${p.id}">
       <div class="plan-top"><span class="mono ${p.dir === 'income' ? 'income' : ''}">${esc(initials(p.name))}</span>
         <span class="row-text"><b>${esc(p.name)}</b><small>${esc(sched)}</small></span>
-        <span class="row-amt"><b>${p.variable ? '≈ ' : ''}${money(+p.amount)}</b>${finished ? '<span class="pill paid">Bitti</span>' : p.autopay ? '<span class="tag">Talimatlı</span>' : ''}</span></div>
+        <span class="row-amt"><b>${p.variable ? '≈ ' : ''}${money(+p.amount, { inc: p.dir === 'income' })}</b>${finished ? '<span class="pill paid">Bitti</span>' : p.autopay ? '<span class="tag">Talimatlı</span>' : ''}</span></div>
       ${p.count ? `<div class="progress" style="margin:0" aria-label="${s.paid}/${p.count} taksit ödendi"><i style="width:${(s.paid / p.count * 100).toFixed(1)}%"></i></div>` : ''}
       <div class="plan-meta">${p.count ? `<div><span>Ödenen</span><b>${s.paid}/${p.count} taksit</b></div><div><span>Sonraki</span><b>${s.next ? dateLabel(s.next.due) : '–'}</b></div>` : ''}${left}</div>
     </button>`;
@@ -818,8 +829,8 @@ function plansHtml() {
   return `<div class="card"><div class="sumstrip">
       <div><span class="eyebrow">Plan sayısı</span><b>${state.plans.length}</b></div>
       <div><span class="eyebrow">Aylık ödemeler</span><b>${money(Math.round(monthlyExp))}</b></div>
-      <div><span class="eyebrow">Aylık gelirler</span><b>${money(Math.round(monthlyInc))}</b></div>
-      <div><span class="eyebrow">Aylık kalan</span><b>${money(Math.round(monthlyInc - monthlyExp), { sign: true })}</b></div>
+      <div><span class="eyebrow">Aylık gelirler</span><b>${money(Math.round(monthlyInc), { inc: true })}</b></div>
+      <div><span class="eyebrow">Aylık kalan</span><b>${money(Math.round(monthlyInc - monthlyExp), { sign: true, inc: true })}</b></div>
     </div></div>
     <div class="plans">${cards}</div>`;
 }
@@ -927,16 +938,16 @@ function renderTxList() {
   for (const t of list.slice(0, 600)) { if (!groups.has(t.date)) groups.set(t.date, []); groups.get(t.date).push(t); }
   let html = `<div class="sumstrip" style="margin-bottom:14px">
     <div><span class="eyebrow">Kayıt</span><b>${list.length}</b></div>
-    <div><span class="eyebrow">Gelir</span><b>${money(inc)}</b></div>
+    <div><span class="eyebrow">Gelir</span><b>${money(inc, { inc: true })}</b></div>
     <div><span class="eyebrow">Gider</span><b>${money(exp)}</b></div>
-    <div><span class="eyebrow">Fark</span><b>${money(inc - exp, { sign: true })}</b></div></div>`;
+    <div><span class="eyebrow">Fark</span><b>${money(inc - exp, { sign: true, inc: true })}</b></div></div>`;
   for (const [d, items] of groups) {
     const dayNet = items.reduce((s, t) => s + (t.type === 'income' ? t.amount : -t.amount), 0);
-    html += `<div class="list-head"><h2 style="font-size:14px">${dateLabel(d)} · ${WDAYS[parseD(d).getDay()]}</h2><span>${money(dayNet, { sign: true })}</span></div><ul class="list">`;
+    html += `<div class="list-head"><h2 style="font-size:14px">${dateLabel(d)} · ${WDAYS[parseD(d).getDay()]}</h2><span>${money(dayNet, { sign: true, inc: true })}</span></div><ul class="list">`;
     html += items.map(t => `<li class="row"><button type="button" class="row-main" data-act="editTx" data-id="${t.id}">
       <span class="mono ${t.type === 'income' ? 'income' : 'exp'}">${esc(initials(t.category))}</span>
       <span class="row-text"><b>${esc(t.category)}</b><small>${esc(t.note || (t.type === 'income' ? 'Gelir' : 'Gider'))}${t.planId ? ' · düzenli ödeme' : ''}</small></span>
-      <span class="row-amt"><b>${t.type === 'income' ? '+' : '−'}${money(t.amount)}</b></span></button></li>`).join('');
+      <span class="row-amt"><b>${t.type === 'income' ? '+' : '−'}${money(t.amount, { inc: t.type === 'income' })}</b></span></button></li>`).join('');
     html += '</ul>';
   }
   if (list.length > 600) html += `<p class="muted small">İlk 600 kayıt gösteriliyor. Daha azı için ay ya da kategori seç.</p>`;
@@ -959,6 +970,8 @@ function renderAyarlar() {
         <select id="s-cur" data-change="s-cur">${Object.entries(CURRENCIES).map(([k, v]) => `<option value="${k}" ${k === s.currency ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <div class="setting"><div><b>Tema</b><p>Sistem, cihazının ayarını izler.</p></div>
         <select id="s-theme" data-change="s-theme">${Object.entries({ system: 'Sistem', light: 'Açık', dark: 'Koyu' }).map(([k, v]) => `<option value="${k}" ${k === s.theme ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div class="setting"><div><b>Tutarları gizle</b><p>Yanındakiler görmesin diye tutarlar **** olarak görünür. Üstteki göz düğmesiyle tek dokunuşta açıp kapatabilirsin.</p></div>
+        <select id="s-hide" data-change="s-hide">${Object.entries({ none: 'Kapalı', income: 'Maaş ve gelirler', all: 'Tüm tutarlar' }).map(([k, v]) => `<option value="${k}" ${k === (s.hide || 'none') ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <div class="setting"><div><b>Yaklaşan ödeme uyarısı</b><p>Son ödeme gününe bu kadar gün kala “Yaklaşıyor” olarak işaretlenir.</p></div>
         <select id="s-remind" data-change="s-remind">${[1, 2, 3, 5, 7, 10, 14].map(n => `<option value="${n}" ${n === +s.remindDays ? 'selected' : ''}>${n} gün önce</option>`).join('')}</select></div>
       <div class="setting"><div><b>Ödeme hatırlatmaları</b><p>${isNative ? 'Son ödeme gününde ve yukarıdaki süre kadar önce bildirim gönderilir.' : 'Bildirimler Android ve iOS uygulamasında çalışır.'}</p></div>
@@ -1074,7 +1087,7 @@ function txSheet(tx, draft) {
     $('#f-cats', el).addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b) return; cat = b.dataset.c; drawCats(); });
     if (!draft) setTimeout(() => amt.focus(), 50);
     if (edit) $('#f-del', el).addEventListener('click', async () => {
-      if (!(await ask('Kayıt silinsin mi?', `${esc(tx.category)} · ${money(tx.amount)} kalıcı olarak silinecek.`))) { txSheet(tx); return; }
+      if (!(await ask('Kayıt silinsin mi?', `${esc(tx.category)} · ${money(tx.amount, { inc: tx.type === 'income' })} kalıcı olarak silinecek.`))) { txSheet(tx); return; }
       state.transactions = state.transactions.filter(t => t.id !== tx.id);
       commit('Kayıt silindi');
     });
@@ -1213,7 +1226,7 @@ function occSheet(key) {
       <dt>Dönem</dt><dd>${monthLabel(o.month)}${p.count ? ` · Taksit ${o.index}/${p.count}` : ''}</dd>
       <dt>Son ödeme günü</dt><dd>${dateLabel(o.due)}</dd>
       <dt>Durum</dt><dd><span class="pill ${o.status}">${statusLabel(o.status, p.dir)}</span></dd>
-      <dt>Tutar</dt><dd>${o.estimated ? '≈ ' : ''}${money(o.amount)}</dd>
+      <dt>Tutar</dt><dd>${o.estimated ? '≈ ' : ''}${money(o.amount, { inc: o.plan.dir === 'income' })}</dd>
       ${o.tx ? `<dt>${inc ? 'Alınma' : 'Ödeme'} tarihi</dt><dd>${dateLabel(o.tx.date)}</dd>` : ''}
     </dl>`;
   let body;
@@ -1991,6 +2004,15 @@ function accountCard() {
     <div class="btn-col"><button type="button" class="btn" data-act="signOut">Çıkış yap</button><button type="button" class="btn danger" data-act="delAccount">Hesabı sil</button></div></div>`;
 }
 
+/* ---- gizlilik (göz düğmesi) ---- */
+function paintEye() {
+  const b = $('.eye-top'); if (!b) return;
+  const on = (state.settings.hide || 'none') !== 'none';
+  b.innerHTML = on ? ICON.eyeOff : ICON.eye;
+  b.setAttribute('aria-label', on ? 'Gizli tutarları göster' : 'Tutarları gizle');
+  b.title = b.getAttribute('aria-label');
+  b.setAttribute('aria-pressed', String(on));
+}
 /* ================= olaylar ================= */
 function commit(msg, actionLabel, fn) {
   save();
@@ -1999,6 +2021,12 @@ function commit(msg, actionLabel, fn) {
   if (msg) toast(msg, actionLabel, fn);
 }
 const actions = {
+  eye: () => {
+    const s = state.settings, on = (s.hide || 'none') !== 'none';
+    if (on) { s.hideLevel = s.hide; s.hide = 'none'; } else s.hide = s.hideLevel || 'income';
+    save(); render();
+    toast(on ? 'Tutarlar görünüyor.' : s.hide === 'all' ? 'Tüm tutarlar gizlendi.' : 'Maaş ve gelirler gizlendi.');
+  },
   signIn: () => authSheet('in'),
   signUp: () => authSheet('up'),
   signOut: () => signOut(),
@@ -2103,6 +2131,7 @@ document.addEventListener('change', e => {
   else if (id === 's-cur') { state.settings.currency = v; save(); }
   else if (id === 's-theme') { state.settings.theme = v; applyTheme(); save(); }
   else if (id === 's-remind') { state.settings.remindDays = +v; save(); }
+  else if (id === 's-hide') { state.settings.hide = v; if (v !== 'none') state.settings.hideLevel = v; save(); }
   else if (id === 's-hour') { state.settings.notifyHour = +v; save(); }
   else if (id === 's-notify') {
     state.settings.notify = v === '1'; save();
@@ -2140,6 +2169,7 @@ function applyTheme() {
 }
 function render() {
   rebuildIdx();
+  paintEye();
   $$('.tabs button').forEach(b => { if (b.dataset.tab === ui.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   TABS.forEach(t => { $('#view-' + t).hidden = t !== ui.tab; });
   $('#banner').innerHTML = state.demo
