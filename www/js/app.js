@@ -58,6 +58,10 @@ function masked(inc) {
   return h === 'all' || (h === 'income' && !!inc);
 }
 const MASK = () => (SYMBOL[state.settings.currency] || '') + '****';
+// Gizliyken metin içindeki tutarları da yıldızlar ("Maaş 125.000", "68 bin TL" gibi)
+const AMOUNT_RE = /(?:[₺$€£]\s*)?\d[\d.,]*(?:\s*(?:bin|milyon|mn|tl|lira|₺|\$|€|£)\b)?/gi;
+function maskTxt(str, inc) { return masked(inc) ? String(str ?? '').replace(AMOUNT_RE, '****') : String(str ?? ''); }
+const planName = p => maskTxt(p.name, p.dir === 'income');
 function money(n, opts = {}) {
   if (masked(opts.inc)) return MASK();
   const cur = state.settings.currency;
@@ -386,7 +390,7 @@ async function syncReminders() {
     bucket(o.due).due.push(o);
     if (lead > 0) bucket(ymd(addDays(parseD(o.due), -lead))).soon.push(o);
   }
-  const list = (arr) => arr.map(o => `${o.plan.name} ${o.estimated ? '≈' : ''}${money(o.amount, { inc: o.plan.dir === 'income' })}`).join(', ');
+  const list = (arr) => arr.map(o => `${planName(o.plan)} ${o.estimated ? '≈' : ''}${money(o.amount, { inc: o.plan.dir === 'income' })}`).join(', ');
   const at = d => { const x = parseD(d); x.setHours(hour, 0, 0, 0); return x; };
   const out = [];
   for (const [d, v] of [...days].sort((a, b) => a[0].localeCompare(b[0]))) {
@@ -515,7 +519,7 @@ function occRow(o, opts = {}) {
   return `<li class="row">
     <button type="button" class="row-main" data-act="occ" data-key="${o.key}">
       <span class="mono ${p.dir === 'income' ? 'income' : ''}">${esc(initials(p.name))}</span>
-      <span class="row-text"><b>${esc(p.name)}</b><small>${esc(bits.join(' · '))}</small></span>
+      <span class="row-text"><b>${esc(planName(p))}</b><small>${esc(bits.join(' · '))}</small></span>
       <span class="row-amt"><b class="${o.estimated ? 'est' : ''}">${o.estimated ? '≈ ' : ''}${money(o.amount, { inc: p.dir === 'income' })}</b>
         <span class="pill ${o.status}">${statusLabel(o.status, p.dir)}</span></span>
     </button>${action}</li>`;
@@ -783,13 +787,13 @@ function payYearHtml() {
   const nav = navHtml('yearShift', String(y));
   if (!plans.length) return `<div class="card"><div class="toolbar">${nav}</div><div class="empty"><b>${y} yılında plan yok</b>Ödeme planı eklediğinde her ayın durumu bu tabloda görünür.</div></div>`;
   const totals = months.map(() => ({ all: 0, paid: 0 }));
-  const rows = plans.map(p => `<tr><td><b>${esc(p.name)}</b><small>${p.dir === 'income' ? 'Gelir' : esc(KINDS[p.kind]?.label || 'Ödeme')}${p.count ? ` · ${p.count} taksit` : ''}</small></td>
+  const rows = plans.map(p => `<tr><td><b>${esc(planName(p))}</b><small>${p.dir === 'income' ? 'Gelir' : esc(KINDS[p.kind]?.label || 'Ödeme')}${p.count ? ` · ${p.count} taksit` : ''}</small></td>
     ${months.map((m, i) => {
       const o = occ(p, m);
       if (!o) return '<td><span class="ycell none" aria-hidden="true"></span></td>';
       if (p.dir === 'expense' && o.status !== 'skipped') { totals[i].all += o.amount; if (isDone(o)) totals[i].paid += o.amount; }
       const mark = isDone(o) ? '✓' : o.status === 'overdue' ? '!' : o.status === 'skipped' ? '–' : '';
-      return `<td><button type="button" class="ycell ${o.status}" data-act="occ" data-key="${o.key}" title="${esc(p.name)} · ${monthLabel(m)} · ${statusLabel(o.status, p.dir)} · ${money(o.amount, { inc: p.dir === 'income' })}">${o.estimated ? '≈' : ''}${compact(o.amount, p.dir === 'income')}<i>${mark}${p.count ? ` ${o.index}/${p.count}` : ''}</i></button></td>`;
+      return `<td><button type="button" class="ycell ${o.status}" data-act="occ" data-key="${o.key}" title="${esc(planName(p))} · ${monthLabel(m)} · ${statusLabel(o.status, p.dir)} · ${money(o.amount, { inc: p.dir === 'income' })}">${o.estimated ? '≈' : ''}${compact(o.amount, p.dir === 'income')}<i>${mark}${p.count ? ` ${o.index}/${p.count}` : ''}</i></button></td>`;
     }).join('')}</tr>`).join('');
   return `<div class="card">
     <div class="card-head"><div class="toolbar">${nav}</div><p>Hücreye dokunarak ödendi işaretle ya da tutarı düzenle.</p></div>
@@ -822,7 +826,7 @@ function plansHtml() {
       : `<div><span>Yıllık tutar</span><b>${p.variable ? '≈ ' : ''}${money(perMonth * 12, { inc: p.dir === 'income' })}</b></div><div><span>Sonraki</span><b>${s.next ? dateLabel(s.next.due) : '–'}</b></div>`;
     return `<button type="button" class="plan" data-act="editPlan" data-id="${p.id}">
       <div class="plan-top"><span class="mono ${p.dir === 'income' ? 'income' : ''}">${esc(initials(p.name))}</span>
-        <span class="row-text"><b>${esc(p.name)}</b><small>${esc(sched)}</small></span>
+        <span class="row-text"><b>${esc(planName(p))}</b><small>${esc(sched)}</small></span>
         <span class="row-amt"><b>${p.variable ? '≈ ' : ''}${money(+p.amount, { inc: p.dir === 'income' })}</b>${finished ? '<span class="pill paid">Bitti</span>' : p.autopay ? '<span class="tag">Talimatlı</span>' : ''}</span></div>
       ${p.count ? `<div class="progress" style="margin:0" aria-label="${s.paid}/${p.count} taksit ödendi"><i style="width:${(s.paid / p.count * 100).toFixed(1)}%"></i></div>` : ''}
       <div class="plan-meta">${p.count ? `<div><span>Ödenen</span><b>${s.paid}/${p.count} taksit</b></div><div><span>Sonraki</span><b>${s.next ? dateLabel(s.next.due) : '–'}</b></div>` : ''}${left}</div>
@@ -954,7 +958,7 @@ function renderTxList() {
     html += `<div class="list-head"><h2 style="font-size:14px">${dateLabel(d)} · ${WDAYS[parseD(d).getDay()]}</h2><span>${money(dayNet, { sign: true, inc: true })}</span></div><ul class="list">`;
     html += items.map(t => swipeRow('tx', t.id, `<button type="button" class="row-main" data-act="editTx" data-id="${t.id}">
       <span class="mono ${t.type === 'income' ? 'income' : 'exp'}">${esc(initials(t.category))}</span>
-      <span class="row-text"><b>${esc(t.category)}</b><small>${esc(t.note || (t.type === 'income' ? 'Gelir' : 'Gider'))}${t.planId ? ' · düzenli ödeme' : ''}</small></span>
+      <span class="row-text"><b>${esc(t.category)}</b><small>${esc(maskTxt(t.note || (t.type === 'income' ? 'Gelir' : 'Gider'), t.type === 'income'))}${t.planId ? ' · düzenli ödeme' : ''}</small></span>
       <span class="row-amt"><b>${t.type === 'income' ? '+' : '−'}${money(t.amount, { inc: t.type === 'income' })}</b></span></button>`)).join('');
     html += '</ul>';
   }
@@ -1260,7 +1264,7 @@ function occSheet(key) {
         <button type="button" class="btn sm" id="o-skip">${o.status === 'skipped' ? 'Atlamayı geri al' : 'Bu dönemi atla'}</button>
       </div></form>`;
   }
-  openSheet(`<div class="sheet-head"><div style="display:flex;gap:12px;align-items:center"><span class="mono ${inc ? 'income' : ''}">${esc(initials(p.name))}</span><div><h3>${esc(p.name)}</h3><p>${esc(KINDS[p.kind]?.label || '')} · ${esc(p.category)}</p></div></div>
+  openSheet(`<div class="sheet-head"><div style="display:flex;gap:12px;align-items:center"><span class="mono ${inc ? 'income' : ''}">${esc(initials(p.name))}</span><div><h3>${esc(planName(p))}</h3><p>${esc(KINDS[p.kind]?.label || '')} · ${esc(p.category)}</p></div></div>
     <button type="button" class="icon-btn" data-close aria-label="Kapat">${ICON.close}</button></div>${body}`, el => {
     const undo = $('#o-undo', el);
     if (undo) undo.addEventListener('click', () => {
