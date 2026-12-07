@@ -42,6 +42,8 @@ const ICON = {
   bell: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>',
   eye: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
   eyeOff: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.6 3.5M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4zM13.5 6.5l4 4"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
   mic: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5"/></svg>',
 };
 
@@ -836,18 +838,24 @@ function plansHtml() {
 }
 
 /* ================= BORÇLAR ================= */
+// Sola kaydırınca "Düzenle" ve "Sil" düğmeleri çıkan satır
+function swipeRow(kind, id, inner) {
+  return `<li class="swipe" data-sw="${kind}" data-id="${id}">
+    <div class="sw-acts" aria-hidden="true"><button type="button" class="sw-edit" data-act="swEdit" tabindex="-1">${ICON.edit}<span>Düzenle</span></button><button type="button" class="sw-del" data-act="swDel" tabindex="-1">${ICON.trash}<span>Sil</span></button></div>
+    <div class="row sw-front">${inner}</div></li>`;
+}
 function debtRow(d) {
   const st = debtStatus(d), left = debtLeft(d), paid = debtPaid(d);
   const bits = [`${d.dir === 'lent' ? 'Verildi' : 'Alındı'} ${dateShort(d.date)}`];
   if (d.due && st !== 'paid') { const n = dayDiff(today(), d.due); bits.push(n < 0 ? `vade ${-n} gün geçti` : n === 0 ? 'vade bugün' : `vade ${dateShort(d.due)} · ${n} gün kaldı`); }
   if (paid > 0 && st !== 'paid') bits.push(`${money(paid)} ödendi`);
   if (d.note) bits.push(d.note);
-  return `<li class="row">
+  return swipeRow('debt', d.id, `
     <button type="button" class="row-main" data-act="editDebt" data-id="${d.id}">
       <span class="mono ${d.dir === 'lent' ? 'income' : 'exp'}">${esc(initials(d.person))}</span>
       <span class="row-text"><b>${esc(d.person)}</b><small>${esc(bits.join(' · '))}</small></span>
       <span class="row-amt"><b>${money(st === 'paid' ? d.amount : left)}</b><span class="pill ${st}">${DEBT_STATUS[st]}</span></span>
-    </button>${st === 'paid' ? `<span class="pay-done">${ICON.check}</span>` : `<button type="button" class="btn sm pay-btn ${st === 'overdue' ? 'primary' : ''}" data-act="payDebt" data-id="${d.id}">Ödeme</button>`}</li>`;
+    </button>${st === 'paid' ? `<span class="pay-done">${ICON.check}</span>` : `<button type="button" class="btn sm pay-btn ${st === 'overdue' ? 'primary' : ''}" data-act="payDebt" data-id="${d.id}">Ödeme</button>`}`);
 }
 function renderBorclar() {
   const el = $('#view-borclar');
@@ -880,12 +888,12 @@ function renderBorclar() {
 /* ================= HATIRLATICILAR ================= */
 function remRow(r) {
   const st = remStatus(r);
-  return `<li class="row">
+  return swipeRow('rem', r.id, `
     <button type="button" class="row-main" data-act="editRem" data-id="${r.id}">
       <span class="mono">${ICON.bell}</span>
       <span class="row-text"><b>${esc(r.title)}</b><small>${esc(remWhenText(r))}${r.note ? ' · ' + esc(r.note) : ''}</small></span>
       <span class="row-amt"><span class="pill ${st}">${REM_STATUS[st]}</span></span>
-    </button>${r.done ? `<span class="pay-done">${ICON.check}</span>` : `<button type="button" class="btn sm pay-btn ${st === 'overdue' ? 'primary' : ''}" data-act="doneRem" data-id="${r.id}">Tamam</button>`}</li>`;
+    </button>${r.done ? `<span class="pay-done">${ICON.check}</span>` : `<button type="button" class="btn sm pay-btn ${st === 'overdue' ? 'primary' : ''}" data-act="doneRem" data-id="${r.id}">Tamam</button>`}`);
 }
 function remindersHtml() {
   const open = state.reminders.filter(r => !r.done).sort((a, b) => remAt(a.date, a.time) - remAt(b.date, b.time));
@@ -944,10 +952,10 @@ function renderTxList() {
   for (const [d, items] of groups) {
     const dayNet = items.reduce((s, t) => s + (t.type === 'income' ? t.amount : -t.amount), 0);
     html += `<div class="list-head"><h2 style="font-size:14px">${dateLabel(d)} · ${WDAYS[parseD(d).getDay()]}</h2><span>${money(dayNet, { sign: true, inc: true })}</span></div><ul class="list">`;
-    html += items.map(t => `<li class="row"><button type="button" class="row-main" data-act="editTx" data-id="${t.id}">
+    html += items.map(t => swipeRow('tx', t.id, `<button type="button" class="row-main" data-act="editTx" data-id="${t.id}">
       <span class="mono ${t.type === 'income' ? 'income' : 'exp'}">${esc(initials(t.category))}</span>
       <span class="row-text"><b>${esc(t.category)}</b><small>${esc(t.note || (t.type === 'income' ? 'Gelir' : 'Gider'))}${t.planId ? ' · düzenli ödeme' : ''}</small></span>
-      <span class="row-amt"><b>${t.type === 'income' ? '+' : '−'}${money(t.amount, { inc: t.type === 'income' })}</b></span></button></li>`).join('');
+      <span class="row-amt"><b>${t.type === 'income' ? '+' : '−'}${money(t.amount, { inc: t.type === 'income' })}</b></span></button>`)).join('');
     html += '</ul>';
   }
   if (list.length > 600) html += `<p class="muted small">İlk 600 kayıt gösteriliyor. Daha azı için ay ya da kategori seç.</p>`;
@@ -2004,6 +2012,59 @@ function accountCard() {
     <div class="btn-col"><button type="button" class="btn" data-act="signOut">Çıkış yap</button><button type="button" class="btn danger" data-act="delAccount">Hesabı sil</button></div></div>`;
 }
 
+/* ---- kaydırma (sola çek: Düzenle / Sil) ---- */
+const SW_W = 156; // açık konumda düğmelerin genişliği
+let swDrag = null, swJustMoved = false;
+function setSwipe(li, open) {
+  li.classList.toggle('open', open);
+  $('.sw-front', li).style.transform = open ? `translateX(${-SW_W}px)` : '';
+  $$('.sw-acts button', li).forEach(b => { b.tabIndex = open ? 0 : -1; });
+}
+function closeSwipes(except) {
+  $$('.swipe.open').forEach(li => { if (li !== except) setSwipe(li, false); });
+}
+document.addEventListener('pointerdown', e => {
+  const front = e.target.closest('.sw-front');
+  if (!front) { if (!e.target.closest('.sw-acts')) closeSwipes(); return; }
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  const li = front.parentElement;
+  closeSwipes(li);
+  swDrag = { li, front, x: e.clientX, y: e.clientY, base: li.classList.contains('open') ? -SW_W : 0, dx: 0, on: false, id: e.pointerId };
+});
+document.addEventListener('pointermove', e => {
+  const d = swDrag;
+  if (!d || e.pointerId !== d.id) return;
+  const dx = e.clientX - d.x, dy = e.clientY - d.y;
+  if (!d.on) {
+    if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { swDrag = null; return; } // dikey hareket: sayfa kaysın
+    if (Math.abs(dx) < 8) return;
+    d.on = true;
+    d.front.classList.add('dragging');
+    try { d.front.setPointerCapture(e.pointerId); } catch { /* yoksay */ }
+  }
+  d.dx = dx;
+  const x = Math.max(-SW_W - 30, Math.min(0, d.base + dx));
+  d.front.style.transform = `translateX(${x}px)`;
+});
+function endSwipe(e) {
+  const d = swDrag;
+  if (!d || e.pointerId !== d.id) return;
+  swDrag = null;
+  if (!d.on) return;
+  d.front.classList.remove('dragging');
+  swJustMoved = true;
+  setTimeout(() => { swJustMoved = false; }, 50);
+  setSwipe(d.li, d.base + d.dx < -SW_W / 2.5);
+}
+document.addEventListener('pointerup', endSwipe);
+document.addEventListener('pointercancel', endSwipe);
+// Kaydırma bitince satıra dokunma sayılmasın; açık satıra dokununca kapansın
+document.addEventListener('click', e => {
+  if (swJustMoved) { e.stopPropagation(); e.preventDefault(); return; }
+  const li = e.target.closest('.swipe.open');
+  if (li && e.target.closest('.sw-front')) { e.stopPropagation(); e.preventDefault(); setSwipe(li, false); }
+}, true);
+
 /* ---- gizlilik (göz düğmesi) ---- */
 function paintEye() {
   const b = $('.eye-top'); if (!b) return;
@@ -2026,6 +2087,32 @@ const actions = {
     if (on) { s.hideLevel = s.hide; s.hide = 'none'; } else s.hide = s.hideLevel || 'income';
     save(); render();
     toast(on ? 'Tutarlar görünüyor.' : s.hide === 'all' ? 'Tüm tutarlar gizlendi.' : 'Maaş ve gelirler gizlendi.');
+  },
+  swEdit: a => {
+    const li = a.closest('.swipe'), id = li.dataset.id;
+    closeSwipes();
+    const open = {
+      tx: () => { const t = state.transactions.find(x => x.id === id); if (t) txSheet(t); },
+      debt: () => { const d = debtById(id); if (d) debtSheet(d); },
+      rem: () => { const r = remById(id); if (r) reminderSheet(r); },
+    }[li.dataset.sw];
+    if (open) open();
+  },
+  swDel: a => {
+    const li = a.closest('.swipe'), id = li.dataset.id, kind = li.dataset.sw;
+    const list = { tx: 'transactions', debt: 'debts', rem: 'reminders' }[kind];
+    const i = state[list].findIndex(x => x.id === id);
+    if (i < 0) return;
+    const item = state[list][i];
+    state[list] = state[list].filter(x => x.id !== id);
+    const label = kind === 'tx' ? 'Kayıt silindi' : kind === 'debt' ? 'Borç silindi' : 'Hatırlatıcı silindi';
+    li.classList.add('sw-gone');
+    setTimeout(() => commit(label, 'Geri al', () => {
+      const arr = state[list].slice();
+      arr.splice(Math.min(i, arr.length), 0, item);
+      state[list] = arr;
+      commit('Geri alındı');
+    }), 160);
   },
   signIn: () => authSheet('in'),
   signUp: () => authSheet('up'),

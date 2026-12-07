@@ -432,3 +432,17 @@ html.native .brand { pointer-events: none; }
 .eye-top { width: 40px; height: 40px; color: var(--ink-2); }
 .eye-top[aria-pressed="true"] { color: var(--accent); }
 @media (max-width: 720px) { .eye-top { margin-left: auto; } .eye-top + .mic-top { margin-left: 0; } }
+
+/* ---------- kaydırınca Düzenle / Sil ---------- */
+.swipe { position: relative; overflow: hidden; }
+.sw-front { position: relative; z-index: 1; background: var(--surface); touch-action: pan-y; transition: transform .22s ease; }
+.sw-front.dragging { transition: none; }
+.sw-acts { position: absolute; top: 1px; bottom: 1px; right: 0; width: 156px; display: flex; }
+.sw-acts button {
+  flex: 1; border: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.sw-edit { background: var(--accent-soft); color: var(--accent); }
+.sw-del { background: var(--crit); color: #fff; }
+.swipe.sw-gone { transition: opacity .16s ease; opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .sw-front { transition: none; } }
