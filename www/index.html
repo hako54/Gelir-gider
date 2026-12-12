@@ -22,11 +22,13 @@
 <!--APP-->
 <header class="topbar">
   <div class="topbar-inner">
-    <a class="brand" href="#ozet" data-act="tab" data-tab="ozet" aria-label="Kasa Defteri ana sayfa">
+    <a class="brand" href="#" data-act="tab" data-tab="home" aria-label="Kasa Defteri ana sayfa">
       <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M9 21.5h14M10.5 18V12M16 18V9M21.5 18v-4" stroke="var(--accent-ink)" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg>
       <span>Kasa Defteri</span>
     </a>
     <nav class="tabs" aria-label="Bölümler">
+      <button type="button" data-act="tab" data-tab="ana">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7M5 9.5V20h5v-6h4v6h5V9.5"/></svg><span>Ana sayfa</span></button>
       <button type="button" data-act="tab" data-tab="ozet">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Özet</span></button>
       <button type="button" data-act="tab" data-tab="odemeler">
@@ -48,6 +50,7 @@
 
 <main id="main" class="wrap">
   <div id="banner"></div>
+  <section id="view-ana" class="view" hidden></section>
   <section id="view-ozet" class="view" hidden></section>
   <section id="view-odemeler" class="view" hidden></section>
   <section id="view-borclar" class="view" hidden></section>

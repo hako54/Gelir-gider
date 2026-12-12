@@ -12,6 +12,7 @@ cd www && python3 -m http.server 8080   # http://localhost:8080
 
 ## Özellikler
 
+- **Sade görünüm (varsayılan):** tek ana ekran: bu ayın kalanı, büyük "Gelir ekle / Gider ekle" düğmeleri, yaklaşan ödemeler, son kayıtlar. Alt menüde yalnızca Ana sayfa, Ödemeler, Ayarlar; Borçlar, Kayıtlar ve grafikler ana sayfadaki bağlantılarla açılır. Ayarlar → Görünüm → Ayrıntılı ile tüm sekmeler geri gelir.
 - **Özet:** Günlük / haftalık / aylık / yıllık gelir, gider, fark ve birikim oranı; önceki döneme göre değişim; son 12 dönem grafiği (tablo görünümü de var); kategori dağılımı; yaklaşan ve geciken ödemeler; düzenli plana göre önümüzdeki 6 ayın tahmini.
 - **Ödemeler:**
   - *Aylık liste:* ayın tüm ödemeleri, durumları (Ödendi, Gecikti, Yaklaşıyor, Bekliyor, Atlandı), tek dokunuşla ödeme, önceki aylardan kalan gecikmiş ödemeler.

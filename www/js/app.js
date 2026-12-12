@@ -161,7 +161,7 @@ const DEFAULT_CATS = {
 function emptyState(settings) {
   return {
     version: 1,
-    settings: { currency: 'TRY', theme: 'system', remindDays: 5, notify: true, notifyHour: 9, hide: 'none', ...(settings || {}) },
+    settings: { currency: 'TRY', theme: 'system', remindDays: 5, notify: true, notifyHour: 9, hide: 'none', simple: true, ...(settings || {}) },
     categories: JSON.parse(JSON.stringify(DEFAULT_CATS)),
     transactions: [], plans: [], overrides: {}, debts: [], reminders: [], demo: false,
   };
@@ -526,6 +526,44 @@ function occRow(o, opts = {}) {
 }
 
 /* ================= ÖZET ================= */
+/* ---- sade ana ekran ---- */
+function dayWord(d) {
+  const n = dayDiff(d, today());
+  return n === 0 ? 'bugün' : n === 1 ? 'dün' : n === -1 ? 'yarın' : dateShort(d);
+}
+function renderAna() {
+  const el = $('#view-ana');
+  const cm = thisMonth(), r = periodRange('month', today());
+  const cur = sumRange(state.transactions, r.start, r.end), net = cur.inc - cur.exp;
+  const recent = state.transactions.slice().sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 6);
+  const openDebts = state.debts.filter(d => debtLeft(d) > 0);
+  const lent = openDebts.filter(d => d.dir === 'lent').reduce((s, d) => s + debtLeft(d), 0);
+  const borrowed = openDebts.filter(d => d.dir === 'borrowed').reduce((s, d) => s + debtLeft(d), 0);
+  const [y, m] = cm.split('-').map(Number);
+  el.innerHTML = `<div class="card hero ${net < 0 ? 'neg' : ''}">
+      <div class="eyebrow">${MONTHS[m - 1]} ${y} · kalan</div>
+      <div class="hero-val">${money(net, { sign: true, inc: true })}</div>
+      <div class="hero-sub"><span><i class="dot inc"></i>Gelir <b>${money(cur.inc, { inc: true })}</b></span><span><i class="dot exp"></i>Gider <b>${money(cur.exp)}</b></span></div>
+    </div>
+    <div class="big-add">
+      <button type="button" class="big-btn inc" data-act="addType" data-type="income"><span>+</span>Gelir ekle</button>
+      <button type="button" class="big-btn exp" data-act="addType" data-type="expense"><span>−</span>Gider ekle</button>
+    </div>
+    <button type="button" class="say-hint" data-act="quick" data-listen="1">${ICON.mic}<span>ya da söyle: <i>“markete 450 lira harcadım”</i></span></button>
+    <div class="card">
+      <div class="list-head"><h2>Yaklaşan ödemeler</h2><button type="button" class="linkbtn" data-act="tab" data-tab="odemeler">Tümü ›</button></div>
+      ${payAttentionHtml(4)}${extraAttentionHtml(2, 3)}
+    </div>
+    <div class="card">
+      <div class="list-head"><h2>Son kayıtlar</h2><button type="button" class="linkbtn" data-act="tab" data-tab="kayitlar">Tümü ›</button></div>
+      ${recent.length ? `<ul class="list">${recent.map(t => txRow(t, dayWord(t.date))).join('')}</ul><p class="muted small swipe-tip">İpucu: bir kaydı sola kaydırarak düzenleyebilir ya da silebilirsin.</p>`
+        : '<div class="empty"><b>Henüz kayıt yok</b>Yukarıdaki düğmelerle ilk gelirini ya da giderini ekle.</div>'}
+    </div>
+    <div class="more-links">
+      <button type="button" class="more-link" data-act="tab" data-tab="borclar"><span>Borçlar</span><small>${openDebts.length ? `Alacağın ${money(lent)} · Borcun ${money(borrowed)}` : 'Kime borç verdin, kimden aldın'}</small><b>›</b></button>
+      <button type="button" class="more-link" data-act="tab" data-tab="ozet"><span>Grafikler ve ayrıntılı özet</span><small>Kategoriler, son 12 ay, gelecek tahmini</small><b>›</b></button>
+    </div>`;
+}
 function renderOzet() {
   const el = $('#view-ozet');
   const r = periodRange(ui.period, ui.anchor);
@@ -690,22 +728,22 @@ function attentionHtml() {
   return payAttentionHtml() + extraAttentionHtml();
 }
 // Önümüzdeki 14 gündeki hatırlatıcılar ve vadesi gelen borçlar
-function extraAttentionHtml() {
-  const lim = ymd(addDays(new Date(), 14));
+function extraAttentionHtml(max = 4, days = 14) {
+  const lim = ymd(addDays(new Date(), days));
   const rems = state.reminders.filter(r => !r.done && r.date <= lim).sort((a, b) => remAt(a.date, a.time) - remAt(b.date, b.time));
   const debts = state.debts.filter(d => debtLeft(d) > 0 && d.due && d.due <= lim).sort((a, b) => a.due.localeCompare(b.due));
   if (!rems.length && !debts.length) return '';
-  return `${rems.length ? `<div class="list-head"><h2 style="font-size:14px">Hatırlatıcılar</h2><span>${rems.length}</span></div><ul class="list">${rems.slice(0, 4).map(remRow).join('')}</ul>` : ''}
-    ${debts.length ? `<div class="list-head"><h2 style="font-size:14px">Vadesi gelen borçlar</h2><span>${debts.length}</span></div><ul class="list">${debts.slice(0, 4).map(debtRow).join('')}</ul>` : ''}`;
+  return `${rems.length ? `<div class="list-head"><h2 style="font-size:14px">Hatırlatıcılar</h2><span>${rems.length}</span></div><ul class="list">${rems.slice(0, max).map(remRow).join('')}</ul>` : ''}
+    ${debts.length ? `<div class="list-head"><h2 style="font-size:14px">Vadesi gelen borçlar</h2><span>${debts.length}</span></div><ul class="list">${debts.slice(0, max).map(debtRow).join('')}</ul>` : ''}`;
 }
-function payAttentionHtml() {
+function payAttentionHtml(max = 7) {
   const t0 = today(), lim = ymd(addDays(new Date(), 14)), cm = thisMonth();
   const items = [...overdueBefore(cm)];
   for (const m of [cm, addMonths(cm, 1)]) for (const o of occsInMonth(m)) if (isOpen(o) && (o.status === 'overdue' || o.due <= lim)) items.push(o);
   items.sort((a, b) => a.due.localeCompare(b.due));
   if (!state.plans.length) return `<div class="empty"><b>Henüz ödeme planı yok</b>Kredi, kart, aidat ve faturalarını ekle; tarihi yaklaşınca burada görünsün.<br><button type="button" class="btn primary" data-act="newPlan">Ödeme planı ekle</button></div>`;
   if (!items.length) return `<div class="empty"><b>Her şey yolunda</b>Önümüzdeki 14 günde bekleyen ödeme yok.</div>`;
-  const shown = items.slice(0, 7);
+  const shown = items.slice(0, max);
   const total = items.filter(o => o.plan.dir === 'expense').reduce((s, o) => s + o.amount, 0);
   return `<ul class="list">${shown.map(o => occRow(o, { showMonth: o.month !== cm && o.due < t0 })).join('')}</ul>
     <p class="muted small" style="margin:10px 6px 0">${items.length > shown.length ? `+${items.length - shown.length} ödeme daha · ` : ''}Toplam ödenecek: <b>${money(total)}</b></p>`;
@@ -848,6 +886,13 @@ function swipeRow(kind, id, inner) {
     <div class="sw-acts" aria-hidden="true"><button type="button" class="sw-edit" data-act="swEdit" tabindex="-1">${ICON.edit}<span>Düzenle</span></button><button type="button" class="sw-del" data-act="swDel" tabindex="-1">${ICON.trash}<span>Sil</span></button></div>
     <div class="row sw-front">${inner}</div></li>`;
 }
+function txRow(t, when) {
+  const sub = maskTxt(t.note || (t.type === 'income' ? 'Gelir' : 'Gider'), t.type === 'income') + (t.planId ? ' · düzenli ödeme' : '');
+  return swipeRow('tx', t.id, `<button type="button" class="row-main" data-act="editTx" data-id="${t.id}">
+      <span class="mono ${t.type === 'income' ? 'income' : 'exp'}">${esc(initials(t.category))}</span>
+      <span class="row-text"><b>${esc(t.category)}</b><small>${esc(when ? when + ' · ' + sub : sub)}</small></span>
+      <span class="row-amt"><b>${t.type === 'income' ? '+' : '−'}${money(t.amount, { inc: t.type === 'income' })}</b></span></button>`);
+}
 function debtRow(d) {
   const st = debtStatus(d), left = debtLeft(d), paid = debtPaid(d);
   const bits = [`${d.dir === 'lent' ? 'Verildi' : 'Alındı'} ${dateShort(d.date)}`];
@@ -956,10 +1001,7 @@ function renderTxList() {
   for (const [d, items] of groups) {
     const dayNet = items.reduce((s, t) => s + (t.type === 'income' ? t.amount : -t.amount), 0);
     html += `<div class="list-head"><h2 style="font-size:14px">${dateLabel(d)} · ${WDAYS[parseD(d).getDay()]}</h2><span>${money(dayNet, { sign: true, inc: true })}</span></div><ul class="list">`;
-    html += items.map(t => swipeRow('tx', t.id, `<button type="button" class="row-main" data-act="editTx" data-id="${t.id}">
-      <span class="mono ${t.type === 'income' ? 'income' : 'exp'}">${esc(initials(t.category))}</span>
-      <span class="row-text"><b>${esc(t.category)}</b><small>${esc(maskTxt(t.note || (t.type === 'income' ? 'Gelir' : 'Gider'), t.type === 'income'))}${t.planId ? ' · düzenli ödeme' : ''}</small></span>
-      <span class="row-amt"><b>${t.type === 'income' ? '+' : '−'}${money(t.amount, { inc: t.type === 'income' })}</b></span></button>`)).join('');
+    html += items.map(t => txRow(t)).join('');
     html += '</ul>';
   }
   if (list.length > 600) html += `<p class="muted small">İlk 600 kayıt gösteriliyor. Daha azı için ay ya da kategori seç.</p>`;
@@ -982,6 +1024,8 @@ function renderAyarlar() {
         <select id="s-cur" data-change="s-cur">${Object.entries(CURRENCIES).map(([k, v]) => `<option value="${k}" ${k === s.currency ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <div class="setting"><div><b>Tema</b><p>Sistem, cihazının ayarını izler.</p></div>
         <select id="s-theme" data-change="s-theme">${Object.entries({ system: 'Sistem', light: 'Açık', dark: 'Koyu' }).map(([k, v]) => `<option value="${k}" ${k === s.theme ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div class="setting"><div><b>Görünüm</b><p>Sade: tek ana ekran, büyük düğmeler. Ayrıntılı: grafikler ve tüm sekmeler.</p></div>
+        <select id="s-simple" data-change="s-simple"><option value="1" ${s.simple ? 'selected' : ''}>Sade</option><option value="0" ${s.simple ? '' : 'selected'}>Ayrıntılı</option></select></div>
       <div class="setting"><div><b>Tutarları gizle</b><p>Yanındakiler görmesin diye tutarlar **** olarak görünür. Üstteki göz düğmesiyle tek dokunuşta açıp kapatabilirsin.</p></div>
         <select id="s-hide" data-change="s-hide">${Object.entries({ none: 'Kapalı', income: 'Maaş ve gelirler', all: 'Tüm tutarlar' }).map(([k, v]) => `<option value="${k}" ${k === (s.hide || 'none') ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <div class="setting"><div><b>Yaklaşan ödeme uyarısı</b><p>Son ödeme gününe bu kadar gün kala “Yaklaşıyor” olarak işaretlenir.</p></div>
@@ -2123,8 +2167,9 @@ const actions = {
   signOut: () => signOut(),
   delAccount: () => deleteAccount(),
   syncNow: () => syncNow(true).then(ok => ok && toast('Eşitlendi.')),
-  tab: a => setTab(a.dataset.tab),
+  tab: a => setTab(a.dataset.tab === 'home' ? homeTab() : a.dataset.tab),
   add: () => txSheet(),
+  addType: a => txSheet(null, { type: a.dataset.type }),
   quick: a => quickSheet(a.dataset.listen === '1'),
   newDebt: () => debtSheet(),
   editDebt: a => { const d = debtById(a.dataset.id); if (d) debtSheet(d); },
@@ -2222,6 +2267,7 @@ document.addEventListener('change', e => {
   else if (id === 's-cur') { state.settings.currency = v; save(); }
   else if (id === 's-theme') { state.settings.theme = v; applyTheme(); save(); }
   else if (id === 's-remind') { state.settings.remindDays = +v; save(); }
+  else if (id === 's-simple') { state.settings.simple = v === '1'; save(); }
   else if (id === 's-hide') { state.settings.hide = v; if (v !== 'none') state.settings.hideLevel = v; save(); }
   else if (id === 's-hour') { state.settings.notifyHour = +v; save(); }
   else if (id === 's-notify') {
@@ -2245,9 +2291,10 @@ document.addEventListener('submit', e => {
 });
 
 /* ================= çizim ================= */
-const TABS = ['ozet', 'odemeler', 'borclar', 'kayitlar', 'ayarlar'];
+const TABS = ['ana', 'ozet', 'odemeler', 'borclar', 'kayitlar', 'ayarlar'];
+const homeTab = () => (state.settings.simple ? 'ana' : 'ozet');
 function setTab(t) {
-  if (!TABS.includes(t)) t = 'ozet';
+  if (!TABS.includes(t) || (t === 'ana' && !state.settings.simple)) t = homeTab();
   ui.tab = t;
   if (location.hash !== '#' + t) { try { history.replaceState(null, '', '#' + t); } catch { /* yoksay */ } }
   render();
@@ -2261,12 +2308,18 @@ function applyTheme() {
 function render() {
   rebuildIdx();
   paintEye();
+  document.documentElement.classList.toggle('simple', !!state.settings.simple);
+  document.documentElement.dataset.tab = ui.tab;
+  if (ui.tab === 'ana' && !state.settings.simple) ui.tab = 'ozet';
+  document.documentElement.dataset.tab = ui.tab;
   $$('.tabs button').forEach(b => { if (b.dataset.tab === ui.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   TABS.forEach(t => { $('#view-' + t).hidden = t !== ui.tab; });
-  $('#banner').innerHTML = state.demo
+  const back = state.settings.simple && ['ozet', 'borclar', 'kayitlar'].includes(ui.tab)
+    ? '<button type="button" class="back-link" data-act="tab" data-tab="ana">‹ Ana sayfa</button>' : '';
+  $('#banner').innerHTML = back + (state.demo
     ? `<div class="banner"><p><b>Örnek verileri görüyorsun.</b> Uygulamayı denemen için hazırlandı; kendi kayıtlarına başlamak için örnekleri temizle.</p><button type="button" class="btn primary sm" data-act="clearDemo">Örnekleri temizle ve başla</button></div>`
-    : '';
-  ({ ozet: renderOzet, odemeler: renderOdemeler, borclar: renderBorclar, kayitlar: renderKayitlar, ayarlar: renderAyarlar })[ui.tab]();
+    : '');
+  ({ ana: renderAna, ozet: renderOzet, odemeler: renderOdemeler, borclar: renderBorclar, kayitlar: renderKayitlar, ayarlar: renderAyarlar })[ui.tab]();
 }
 let rz;
 window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (ui.tab === 'ozet') drawTrend(); }, 150); });
@@ -2287,7 +2340,8 @@ async function boot() {
   if (!state) { state = emptyState(); seedDemo(state); }
   save();
   applyTheme();
-  ui.tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'ozet';
+  const h0 = location.hash.slice(1);
+  ui.tab = TABS.includes(h0) && !(h0 === 'ana' && !state.settings.simple) ? h0 : homeTab();
   render();
   initAuth();
   if (!isNative) return;
@@ -2295,7 +2349,7 @@ async function boot() {
   Notif.addListener('localNotificationActionPerformed', a => setTab(a.notification?.extra?.tab || 'odemeler'));
   AppP.addListener('backButton', () => {
     if (sheet.open) closeSheet();
-    else if (ui.tab !== 'ozet') setTab('ozet');
+    else if (ui.tab !== homeTab()) setTab(homeTab());
     else AppP.exitApp();
   });
   AppP.addListener('resume', () => { if (!sheet.open) render(); scheduleReminders(); });
