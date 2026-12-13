@@ -9,7 +9,7 @@
     "sync": "npm run runtime && cap sync",
     "android": "npm run sync && cap open android",
     "ios": "npm run sync && cap open ios",
-    "assets": "capacitor-assets generate --android --ios --iconBackgroundColor '#2b3a8c' --iconBackgroundColorDark '#2b3a8c' --splashBackgroundColor '#f3f5f8' --splashBackgroundColorDark '#0e1116'"
+    "assets": "capacitor-assets generate --android --ios --iconBackgroundColor '#1a5fd0' --iconBackgroundColorDark '#1a5fd0' --splashBackgroundColor '#f1f6fd' --splashBackgroundColorDark '#0a1220'"
   },
   "dependencies": {
     "@capacitor-community/speech-recognition": "^8.0.0",

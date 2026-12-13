@@ -2378,7 +2378,9 @@ async function boot() {
   if (!state) { state = emptyState(); seedDemo(state); }
   save();
   applyTheme();
-  const h0 = location.hash.slice(1);
+  // Ana ekrana eski sürümde eklenen simge "#ozet" ile açılabilir; sade görünümde ana sayfadan başla
+  let h0 = location.hash.slice(1);
+  if (h0 === 'ozet' && state.settings.simple) h0 = 'ana';
   ui.tab = TABS.includes(h0) && !(h0 === 'ana' && !state.settings.simple) ? h0 : homeTab();
   render();
   initAuth();

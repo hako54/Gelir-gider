@@ -3,11 +3,11 @@
   "short_name": "Kasa Defteri",
   "description": "Gelir, gider ve düzenli ödeme (kredi, kart, aidat, fatura) takibi.",
   "lang": "tr",
-  "start_url": "./index.html#ozet",
+  "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#f3f5f8",
+  "background_color": "#f1f6fd",
   "theme_color": "#1a5fd0",
   "icons": [
     {
