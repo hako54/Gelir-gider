@@ -124,7 +124,7 @@ const STATUS = {
 };
 const statusLabel = (st, dir) => (dir === 'income' ? STATUS[st].inc : STATUS[st].label);
 function initials(name) {
-  const w = String(name).trim().split(/\s+/).filter(Boolean);
+  const w = String(name).replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
   if (!w.length) return '?';
   return trUpper(w.length > 1 ? w[0][0] + w[1][0] : w[0].slice(0, 2));
 }
@@ -559,6 +559,7 @@ function renderAna() {
   const openDebts = state.debts.filter(d => debtLeft(d) > 0);
   const lent = openDebts.filter(d => d.dir === 'lent').reduce((s, d) => s + debtLeft(d), 0);
   const borrowed = openDebts.filter(d => d.dir === 'borrowed').reduce((s, d) => s + debtLeft(d), 0);
+  const instTotal = installmentDebts().reduce((s, x) => s + x.st.remAmt, 0);
   const [y, m] = cm.split('-').map(Number);
   el.innerHTML = `${lateAlertHtml()}<div class="card hero ${net < 0 ? 'neg' : ''}">
       <div class="eyebrow">${MONTHS[m - 1]} ${y} · kalan</div>
@@ -580,7 +581,7 @@ function renderAna() {
         : '<div class="empty"><b>Henüz kayıt yok</b>Yukarıdaki düğmelerle ilk gelirini ya da giderini ekle.</div>'}
     </div>
     <div class="more-links">
-      <button type="button" class="more-link" data-act="tab" data-tab="borclar"><span>Borçlar</span><small>${openDebts.length ? `Alacağın ${money(lent)} · Borcun ${money(borrowed)}` : 'Kime borç verdin, kimden aldın'}</small><b>›</b></button>
+      <button type="button" class="more-link" data-act="tab" data-tab="borclar"><span>Borçlar</span><small>${openDebts.length || instTotal ? `${lent ? `Alacağın ${money(lent)} · ` : ''}Toplam borcun ${money(borrowed + instTotal)}` : 'Kime borç verdin, kimden aldın'}</small><b>›</b></button>
       <button type="button" class="more-link" data-act="tab" data-tab="ozet"><span>Grafikler ve ayrıntılı özet</span><small>Kategoriler, son 12 ay, gelecek tahmini</small><b>›</b></button>
     </div>`;
 }
@@ -926,11 +927,16 @@ function debtRow(d) {
       <span class="row-amt"><b>${money(st === 'paid' ? d.amount : left)}</b><span class="pill ${st}">${DEBT_STATUS[st]}</span></span>
     </button>${st === 'paid' ? `<span class="pay-done">${ICON.check}</span>` : `<button type="button" class="btn sm pay-btn ${st === 'overdue' ? 'primary' : ''}" data-act="payDebt" data-id="${d.id}">Ödeme</button>`}`);
 }
+function installmentDebts() {
+  return state.plans.filter(p => p.dir === 'expense' && p.count).map(p => ({ p, st: planStats(p) })).filter(x => x.st.remaining > 0)
+    .sort((a, b) => b.st.remAmt - a.st.remAmt);
+}
 function renderBorclar() {
   const el = $('#view-borclar');
   const open = state.debts.filter(d => debtLeft(d) > 0);
   const lent = open.filter(d => d.dir === 'lent').reduce((s, d) => s + debtLeft(d), 0);
   const borrowed = open.filter(d => d.dir === 'borrowed').reduce((s, d) => s + debtLeft(d), 0);
+  const inst = installmentDebts(), instAmt = inst.reduce((s, x) => s + x.st.remAmt, 0);
   const show = ui.debtView === 'closed' ? state.debts.filter(d => debtLeft(d) <= 0) : ui.debtView === 'all' ? state.debts : open;
   const sorted = show.slice().sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || b.date.localeCompare(a.date));
   const block = (dir, title, sub) => {
@@ -943,15 +949,22 @@ function renderBorclar() {
   </div>
   <div class="card"><div class="sumstrip">
     <div><span class="eyebrow">Bana borçlu olanlar</span><b>${money(lent)}</b></div>
-    <div><span class="eyebrow">Benim borçlarım</span><b>${money(borrowed)}</b></div>
-    <div><span class="eyebrow">Net</span><b>${money(lent - borrowed, { sign: true })}</b></div>
-    <div><span class="eyebrow">Açık kayıt</span><b>${open.length}</b></div>
+    <div><span class="eyebrow">Borç bakiyelerim</span><b>${money(borrowed)}</b></div>
+    <div><span class="eyebrow">Kalan taksitlerim</span><b>${money(instAmt)}</b></div>
+    <div class="total"><span class="eyebrow">Toplam borcum</span><b>${money(borrowed + instAmt)}</b></div>
   </div></div>
   <div class="toolbar">${segHtml('debtView', { open: 'Açık', closed: 'Kapanan', all: 'Tümü' }, ui.debtView)}</div>
   ${state.debts.length ? `<div class="card">
     ${block('lent', 'Alacaklarım', 'bana borçlu olanlar')}
     ${block('borrowed', 'Borçlarım', 'benim ödeyeceklerim')}
-  </div>` : `<div class="card"><div class="empty"><b>Henüz borç kaydı yok</b>Birine borç verdiğinde ya da birinden aldığında buraya ekle. Mikrofonla “Ahmet'e 2 bin lira borç verdim” demen de yeterli.<br><button type="button" class="btn primary" data-act="newDebt">Borç ekle</button></div></div>`}`;
+  </div>` : ''}
+  ${inst.length && ui.debtView !== 'closed' ? `<div class="card"><div class="list-head"><h2>Taksitli borçlarım</h2><span>${inst.length} plan · ${money(instAmt)}</span></div>
+    <ul class="list">${inst.map(({ p, st }) => `<li class="row"><button type="button" class="row-main" data-act="editPlan" data-id="${p.id}">
+      <span class="mono">${esc(initials(p.name))}</span>
+      <span class="row-text"><b>${esc(planName(p))}</b><small>${st.remaining} taksit × ${money(+p.amount)}${st.next ? ' · sonraki ' + dateShort(st.next.due) : ''}</small></span>
+      <span class="row-amt"><b>${money(st.remAmt)}</b>${st.next && st.next.status === 'overdue' ? '<span class="pill overdue">Gecikti</span>' : ''}</span></button></li>`).join('')}</ul>
+    <p class="muted small" style="margin:8px 6px 0">Ödemeler'deki taksit sayısı belli planlardan hesaplanır; taksit ödedikçe azalır.</p></div>` : ''}
+  ${state.debts.length || inst.length ? '' : `<div class="card"><div class="empty"><b>Henüz borç kaydı yok</b>Birine borç verdiğinde ya da birinden aldığında buraya ekle. Mikrofonla “Ahmet'e 2 bin lira borç verdim” demen de yeterli.<br><button type="button" class="btn primary" data-act="newDebt">Borç ekle</button></div></div>`}`;
 }
 
 /* ================= HATIRLATICILAR ================= */

@@ -503,3 +503,5 @@ html.simple[data-tab="ana"] .fab { display: none; }
 .alert-late b { display: block; color: var(--crit); }
 .alert-late small { color: var(--ink-2); font-size: 13px; }
 .alert-late i { margin-left: auto; font-style: normal; font-size: 22px; color: var(--crit); }
+.sumstrip > .total { background: var(--exp-soft); }
+.sumstrip > .total b { color: var(--exp); }
