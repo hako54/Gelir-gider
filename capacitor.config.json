@@ -5,6 +5,6 @@
   "android": { "backgroundColor": "#f3f5f8" },
   "ios": { "backgroundColor": "#f3f5f8", "contentInset": "never" },
   "plugins": {
-    "LocalNotifications": { "smallIcon": "ic_stat_kasa", "iconColor": "#2b3a8c" }
+    "LocalNotifications": { "smallIcon": "ic_stat_kasa", "iconColor": "#1a5fd0" }
   }
 }

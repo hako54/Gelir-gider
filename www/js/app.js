@@ -526,6 +526,26 @@ function occRow(o, opts = {}) {
 }
 
 /* ================= ÖZET ================= */
+/* ---- gecikme uyarısı ---- */
+function lateSummary() {
+  const t0 = today(), cm = thisMonth();
+  const pays = [...overdueBefore(cm), ...occsInMonth(cm).filter(o => isOpen(o) && o.status === 'overdue')];
+  const debts = state.debts.filter(d => debtStatus(d) === 'overdue');
+  const rems = state.reminders.filter(r => !r.done && remStatus(r) === 'overdue');
+  const amt = pays.filter(o => o.plan.dir === 'expense').reduce((s, o) => s + o.amount, 0) + debts.filter(d => d.dir === 'borrowed').reduce((s, d) => s + debtLeft(d), 0);
+  return { n: pays.length + debts.length + rems.length, pays, debts, rems, amt, t0 };
+}
+function lateAlertHtml(tab = 'odemeler') {
+  const L = lateSummary();
+  if (!L.n) return '';
+  const parts = [];
+  if (L.pays.length) parts.push(`${L.pays.length} ödeme`);
+  if (L.debts.length) parts.push(`${L.debts.length} borç`);
+  if (L.rems.length) parts.push(`${L.rems.length} hatırlatıcı`);
+  const names = [...new Set(L.pays.map(o => planName(o.plan)))].slice(0, 3).join(', ');
+  return `<button type="button" class="alert-late" data-act="tab" data-tab="${tab}"><span class="bang" aria-hidden="true">!</span>
+    <span><b>Gecikme var: ${parts.join(', ')}</b><small>${names ? esc(names) + ' · ' : ''}${L.amt ? 'toplam ' + money(L.amt) : 'hemen kontrol et'}</small></span><i aria-hidden="true">›</i></button>`;
+}
 /* ---- sade ana ekran ---- */
 function dayWord(d) {
   const n = dayDiff(d, today());
@@ -540,7 +560,7 @@ function renderAna() {
   const lent = openDebts.filter(d => d.dir === 'lent').reduce((s, d) => s + debtLeft(d), 0);
   const borrowed = openDebts.filter(d => d.dir === 'borrowed').reduce((s, d) => s + debtLeft(d), 0);
   const [y, m] = cm.split('-').map(Number);
-  el.innerHTML = `<div class="card hero ${net < 0 ? 'neg' : ''}">
+  el.innerHTML = `${lateAlertHtml()}<div class="card hero ${net < 0 ? 'neg' : ''}">
       <div class="eyebrow">${MONTHS[m - 1]} ${y} · kalan</div>
       <div class="hero-val">${money(net, { sign: true, inc: true })}</div>
       <div class="hero-sub"><span><i class="dot inc"></i>Gelir <b>${money(cur.inc, { inc: true })}</b></span><span><i class="dot exp"></i>Gider <b>${money(cur.exp)}</b></span></div>
@@ -1041,7 +1061,7 @@ function renderAyarlar() {
       <div class="btn-col">
         <button type="button" class="btn" data-act="exportJson">Yedeği indir (JSON)</button>
         <button type="button" class="btn" data-act="showBackup">Yedeği metin olarak göster / kopyala</button>
-        <button type="button" class="btn" data-act="importJson">Yedekten geri yükle</button>
+        <button type="button" class="btn" data-act="importJson">Yedekten geri yükle / liste ekle</button>
         <button type="button" class="btn" data-act="exportCsv">Kayıtları CSV olarak indir (Excel)</button>
       </div>
       <input type="file" id="importFile" accept="application/json,.json" hidden>
@@ -1375,12 +1395,30 @@ function csvText() {
 function importData(text) {
   let data;
   try { data = JSON.parse(text); } catch { toast('Dosya okunamadı: geçerli bir JSON yedeği değil.'); return; }
+  if (data && data.kasaEkle) { mergeImport(data); return; }
   if (!data || !Array.isArray(data.transactions)) { toast('Bu dosya bir Kasa Defteri yedeği gibi görünmüyor.'); return; }
   ask('Yedek geri yüklensin mi?', `Yedekte ${data.transactions.length} kayıt ve ${(data.plans || []).length} ödeme planı var. Şu anki verilerin bununla değiştirilecek.`, 'Geri yükle', false).then(ok => {
     if (!ok) return;
     delete data.app; delete data.exportedAt;
     state = normalize(data);
     commit('Yedek geri yüklendi');
+  });
+}
+
+// "Ekle" paketi: kayıtları mevcut verilerin üstüne ekler; aynı paketi ikinci kez açmak çift kayıt oluşturmaz
+function mergeImport(data) {
+  const pick = (arr, list) => (Array.isArray(arr) ? arr : []).filter(x => x && x.id && !state[list].some(y => y.id === x.id));
+  const pl = normalize({ plans: pick(data.plans, 'plans') }).plans;
+  const db = normalize({ debts: pick(data.debts, 'debts') }).debts;
+  const tx = normalize({ transactions: pick(data.transactions, 'transactions') }).transactions;
+  const rm = normalize({ reminders: pick(data.reminders, 'reminders') }).reminders;
+  const bits = [pl.length && `${pl.length} ödeme planı`, db.length && `${db.length} borç`, tx.length && `${tx.length} kayıt`, rm.length && `${rm.length} hatırlatıcı`].filter(Boolean);
+  if (!bits.length) { toast('Bu listedeki her şey zaten defterinde var.'); return; }
+  ask('Listedekiler eklensin mi?', `${esc(data.title || 'Liste')}: ${bits.join(', ')} eklenecek. Mevcut kayıtların silinmez.${state.demo ? ' Örnek veriler temizlenecek.' : ''}`, 'Ekle', false).then(ok => {
+    if (!ok) return;
+    if (state.demo) state = emptyState(state.settings);
+    state.plans.push(...pl); state.debts.push(...db); state.transactions.push(...tx); state.reminders.push(...rm);
+    commit(`${bits.join(', ')} eklendi`);
   });
 }
 
