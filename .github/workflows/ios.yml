@@ -48,7 +48,15 @@ jobs:
             echo "::error::APPLE_TEAM_ID, ASC_ISSUER_ID, ASC_KEY_ID ve ASC_KEY_P8 sırlarının hepsi gerekli."; exit 1
           fi
           mkdir -p "$RUNNER_TEMP/keys"
-          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey.p8"
+          # Yapıştırırken satır sonları kaybolmuş ya da başlık satırları eksik olabilir: anahtarı düzgün PEM biçimine getir
+          printf '%s' "$ASC_KEY_P8" | python3 -c '
+          import sys, re, textwrap
+          t = sys.stdin.read()
+          body = re.sub(r"-----(BEGIN|END) PRIVATE KEY-----", "", t)
+          body = re.sub(r"[^A-Za-z0-9+/=]", "", body)
+          print("-----BEGIN PRIVATE KEY-----"); print("\n".join(textwrap.wrap(body, 64))); print("-----END PRIVATE KEY-----")
+          sys.stderr.write("anahtar uzunluğu: %d karakter\n" % len(body))
+          ' > "$RUNNER_TEMP/keys/AuthKey.p8"
           echo "KEY_PATH=$RUNNER_TEMP/keys/AuthKey.p8" >> "$GITHUB_ENV"
           # TestFlight her yüklemede daha büyük bir derleme numarası ister
           echo "BUILD_NUM=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
