@@ -1,7 +1,7 @@
 {
-  "name": "Kasa Defteri",
-  "short_name": "Kasa Defteri",
-  "description": "Gelir, gider ve düzenli ödeme (kredi, kart, aidat, fatura) takibi.",
+  "name": "Moneta – Harcama Takibi",
+  "short_name": "Moneta",
+  "description": "Kişisel harcama takibi: gelir, gider ve düzenli ödeme (kredi, kart, aidat, fatura) takibi.",
   "lang": "tr",
   "start_url": "./index.html",
   "scope": "./",

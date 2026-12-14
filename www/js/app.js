@@ -1,4 +1,4 @@
-/* Kasa Defteri — gelir, gider ve düzenli ödeme takibi.
+/* Moneta — gelir, gider ve düzenli ödeme takibi.
    Tüm veriler cihazda (localStorage) tutulur. Depolama katmanı `store` nesnesinde
    toplandığı için mobil sürümde (Capacitor) kolayca SQLite/Preferences ile değiştirilebilir. */
 (() => {
@@ -1091,7 +1091,7 @@ function renderAyarlar() {
         ${ui.user ? '' : '<button type="button" class="btn" data-act="loadDemo">Örnek verileri yükle</button>'}
         <button type="button" class="btn danger" data-act="wipe">Tüm verileri sil</button>
       </div>
-      <p class="muted small" style="margin-top:16px">Kasa Defteri 1.1 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
+      <p class="muted small" style="margin-top:16px">Moneta 1.2 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
     </div>
   </div>`;
 }
@@ -1396,7 +1396,7 @@ async function download(name, text, type) {
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   } catch { toast('İndirme başlatılamadı. Yedeği metin olarak kopyalayabilirsin.'); }
 }
-function backupText() { return JSON.stringify({ app: 'kasa-defteri', exportedAt: new Date().toISOString(), ...state }, null, 2); }
+function backupText() { return JSON.stringify({ app: 'moneta', exportedAt: new Date().toISOString(), ...state }, null, 2); }
 function csvText() {
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const rows = [['Tarih', 'Tür', 'Kategori', 'Tutar', 'Not', 'Ödeme planı', 'Dönem'].join(';')];
@@ -1409,7 +1409,7 @@ function importData(text) {
   let data;
   try { data = JSON.parse(text); } catch { toast('Dosya okunamadı: geçerli bir JSON yedeği değil.'); return; }
   if (data && data.kasaEkle) { mergeImport(data); return; }
-  if (!data || !Array.isArray(data.transactions)) { toast('Bu dosya bir Kasa Defteri yedeği gibi görünmüyor.'); return; }
+  if (!data || !Array.isArray(data.transactions)) { toast('Bu dosya bir Moneta yedeği gibi görünmüyor.'); return; }
   ask('Yedek geri yüklensin mi?', `Yedekte ${data.transactions.length} kayıt ve ${(data.plans || []).length} ödeme planı var. Şu anki verilerin bununla değiştirilecek.`, 'Geri yükle', false).then(ok => {
     if (!ok) return;
     delete data.app; delete data.exportedAt;
@@ -2256,8 +2256,8 @@ const actions = {
   txScope: a => { ui.txScope = a.dataset.v; render(); },
   txShift: a => { ui.txMonth = addMonths(ui.txMonth, +a.dataset.v); render(); },
   txType: a => { ui.txType = a.dataset.v; if (ui.txCat !== 'all' && !allCategories(ui.txType).includes(ui.txCat)) ui.txCat = 'all'; render(); },
-  exportCsv: () => download(`kasa-defteri-kayitlar-${today()}.csv`, csvText(), 'text/csv;charset=utf-8'),
-  exportJson: () => download(`kasa-defteri-yedek-${today()}.json`, backupText(), 'application/json'),
+  exportCsv: () => download(`moneta-kayitlar-${today()}.csv`, csvText(), 'text/csv;charset=utf-8'),
+  exportJson: () => download(`moneta-yedek-${today()}.json`, backupText(), 'application/json'),
   showBackup: () => {
     openSheet(`<div class="sheet-head"><div><h3>Yedek (metin)</h3><p>Kopyalayıp güvenli bir yerde sakla. Geri yüklemek için aşağıdaki alana yapıştırıp “Bu metinden geri yükle”ye bas.</p></div>
       <button type="button" class="icon-btn" data-close aria-label="Kapat">${ICON.close}</button></div>
@@ -2323,7 +2323,7 @@ document.addEventListener('change', e => {
   else if (id === 's-hour') { state.settings.notifyHour = +v; save(); }
   else if (id === 's-notify') {
     state.settings.notify = v === '1'; save();
-    if (state.settings.notify) enableReminders().then(ok => { if (ok) scheduleReminders(); else toast('Bildirim izni verilmedi. Telefon ayarlarından Kasa Defteri için bildirimlere izin ver.'); });
+    if (state.settings.notify) enableReminders().then(ok => { if (ok) scheduleReminders(); else toast('Bildirim izni verilmedi. Telefon ayarlarından Moneta için bildirimlere izin ver.'); });
   }
   render();
 });

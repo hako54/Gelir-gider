@@ -1,6 +1,6 @@
 {
   "appId": "com.kasadefteri.app",
-  "appName": "Kasa Defteri",
+  "appName": "Moneta",
   "webDir": "www",
   "android": { "backgroundColor": "#f3f5f8" },
   "ios": { "backgroundColor": "#f3f5f8", "contentInset": "never" },

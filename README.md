@@ -1,6 +1,6 @@
-# Kasa Defteri
+# Moneta – Harcama Takibi
 
-Gelir, gider ve düzenli ödemeleri (kredi taksiti, kredi kartı, aidat, kira, elektrik, su, doğalgaz, internet…) geçmiş ve gelecek aylarıyla takip eden uygulama. Saf HTML/CSS/JS ile yazıldı; kurulum ya da sunucu gerektirmez. Veriler cihazda (localStorage) saklanır.
+Kişisel harcama takibi uygulaması (eski adı: Kasa Defteri). Gelir, gider ve düzenli ödemeleri (kredi taksiti, kredi kartı, aidat, kira, elektrik, su, doğalgaz, internet…) geçmiş ve gelecek aylarıyla takip eden uygulama. Saf HTML/CSS/JS ile yazıldı; kurulum ya da sunucu gerektirmez. Veriler cihazda (localStorage) saklanır.
 
 ## Çalıştırma
 
@@ -79,7 +79,7 @@ iPhone'da **Safari** ile aç → Paylaş düğmesi → **Ana Ekrana Ekle**. Uygu
 
 `main` dalına her gönderimde GitHub Actions bir test APK'sı derler ve şu sabit bağlantıya koyar:
 
-**https://github.com/hako54/Gelir-gider/releases/download/apk-latest/kasa-defteri.apk**
+**https://github.com/hako54/Gelir-gider/releases/download/apk-latest/moneta.apk**
 
 Bağlantıyı telefonda aç, inen dosyaya dokunup kur (bilinmeyen kaynaklardan yüklemeye izin vermen gerekir).
 

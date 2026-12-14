@@ -1,4 +1,4 @@
--- Kasa Defteri: hesap ve eşitleme için veritabanı kurulumu.
+-- Moneta: hesap ve eşitleme için veritabanı kurulumu.
 -- Supabase panelinde SQL Editor > New query > bu dosyanın tamamını yapıştır > Run.
 -- Tekrar çalıştırmak güvenlidir.
 
