@@ -136,6 +136,8 @@ const isNative = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
 const plugin = name => (isNative && Cap.registerPlugin ? Cap.registerPlugin(name) : null);
 const Prefs = plugin('Preferences'), Notif = plugin('LocalNotifications'), AppP = plugin('App');
 const FS = plugin('Filesystem'), ShareP = plugin('Share');
+// iOS ana ekran widget'ı için yerel köprü (ios/App/App/WidgetBridgePlugin.swift)
+const WidgetP = isNative && Cap.getPlatform && Cap.getPlatform() === 'ios' ? plugin('WidgetBridge') : null;
 if (isNative) document.documentElement.classList.add('native');
 
 /* ================= depolama ================= */
@@ -2356,8 +2358,48 @@ function applyTheme() {
   if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   else delete document.documentElement.dataset.theme;
 }
+/* ---- iOS widget ----
+   Widget'ın göstereceği metinler burada hazırlanır (gizleme ayarı uygulanmış olarak) ve
+   App Group üzerinden widget'a aktarılır; widget yalnızca bu hazır metinleri çizer. */
+function widgetPayload() {
+  const cm = thisMonth(), r = periodRange('month', today()), t0 = today();
+  const cur = sumRange(state.transactions, r.start, r.end), net = cur.inc - cur.exp;
+  const [y, m] = cm.split('-').map(Number);
+  const L = lateSummary();
+  const items = [...overdueBefore(cm)];
+  for (const mm of [cm, addMonths(cm, 1)]) for (const o of occsInMonth(mm)) if (isOpen(o)) items.push(o);
+  items.sort((a, b) => a.due.localeCompare(b.due));
+  const when = o => {
+    const n = dayDiff(o.due, t0);
+    return n > 0 ? `${n} gün gecikti` : n === 0 ? 'bugün' : n === -1 ? 'yarın' : dateShort(o.due);
+  };
+  const parts = [];
+  if (L.pays.length) parts.push(`${L.pays.length} ödeme`);
+  if (L.debts.length) parts.push(`${L.debts.length} borç`);
+  if (L.rems.length) parts.push(`${L.rems.length} hatırlatıcı`);
+  return {
+    v: 1, month: `${MONTHS[m - 1]} ${y}`,
+    net: money(net, { sign: true, inc: true }), neg: net < 0,
+    inc: money(cur.inc, { inc: true }), exp: money(cur.exp),
+    late: L.n ? { text: 'Gecikme: ' + parts.join(', '), amt: L.amt ? money(L.amt) : '' } : null,
+    next: items.slice(0, 3).map(o => ({ name: planName(o.plan), when: when(o), amt: money(o.amount, { inc: o.plan.dir === 'income' }), inc: o.plan.dir === 'income', late: o.due < t0 })),
+  };
+}
+let widgetLast = '', widgetT;
+function syncWidget() {
+  if (!WidgetP) return;
+  clearTimeout(widgetT);
+  widgetT = setTimeout(() => {
+    let json;
+    try { json = JSON.stringify(widgetPayload()); } catch { return; }
+    if (json === widgetLast) return;
+    widgetLast = json;
+    WidgetP.update({ json }).catch(() => { widgetLast = ''; });
+  }, 400);
+}
 function render() {
   rebuildIdx();
+  syncWidget();
   paintEye();
   document.documentElement.classList.toggle('simple', !!state.settings.simple);
   document.documentElement.dataset.tab = ui.tab;
