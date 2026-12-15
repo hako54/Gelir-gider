@@ -1,4 +1,4 @@
-"""App Store Connect API ile imzalama durumunu gösterir (yalnızca okur, hiçbir şeyi değiştirmez).
+"""App Store Connect API ile imzalama durumunu gösterir ve eski CI geliştirme sertifikalarını iptal eder.
 
 Uygulama kimliklerinin (bundle ID) yeteneklerini (App Groups vb.) ve profillerini yazdırır. Ortam: ASC_KEY_ID, ASC_ISSUER_ID, KEY_PATH.
 Kullanım: python3 scripts/asc_profiles.py com.kasadefteri.app com.kasadefteri.app.MonetaWidget
@@ -54,4 +54,13 @@ for ident in sys.argv[1:]:
     for p in (call('GET', f'/bundleIds/{b["id"]}/profiles', {'limit': 50}) or {}).get('data', []):
         a = p['attributes']
         print(f'  profil: {a.get("name")} [{a.get("profileType")}, {a.get("profileState")}]')
+
+# Her CI makinesi yeni bir geliştirme sertifikası ister; öncekinin özel anahtarı o makineyle
+# birlikte silindiği için Xcode onu kullanamaz ve iptal edilmesini ister. Uygulama yalnızca bu
+# iş akışında derlendiği için eski GELİŞTİRME sertifikaları iptal edilir. Dağıtım sertifikalarına,
+# TestFlight / App Store derlemelerine dokunulmaz.
+for c in (call('GET', '/certificates', {'filter[certificateType]': 'DEVELOPMENT,IOS_DEVELOPMENT', 'limit': 50}) or {}).get('data', []):
+    a = c['attributes']
+    print(f'geliştirme sertifikası: {a.get("name")} ({a.get("certificateType")}, {a.get("expirationDate", "")[:10]}) → iptal')
+    call('DELETE', f'/certificates/{c["id"]}')
 
