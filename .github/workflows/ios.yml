@@ -61,11 +61,14 @@ jobs:
           # TestFlight her yüklemede daha büyük bir derleme numarası ister
           echo "BUILD_NUM=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
 
-      - name: İmzalama durumunu göster, eski profilleri temizle
+      - name: İmzalama durumunu göster
         run: |
           python3 -m pip install --quiet --break-system-packages 'pyjwt[crypto]' || python3 -m pip install --quiet 'pyjwt[crypto]'
           python3 scripts/asc_profiles.py com.kasadefteri.app com.kasadefteri.app.MonetaWidget
-          rm -rf ~/Library/MobileDevice/"Provisioning Profiles" ~/Library/Developer/Xcode/UserData/"Provisioning Profiles"
+          # Her çalıştırma yeni bir makine: Xcode önceki makinenin (anahtarı artık olmayan)
+          # geliştirme sertifikasını aramasın diye makineye benzersiz ad ver
+          N="moneta-ci-$GITHUB_RUN_ID"
+          sudo scutil --set ComputerName "$N"; sudo scutil --set LocalHostName "$N"; sudo scutil --set HostName "$N"
 
       - name: Arşivle (imzalama otomatik)
         run: |

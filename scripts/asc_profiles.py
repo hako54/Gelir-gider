@@ -1,8 +1,6 @@
-"""App Store Connect API ile imzalama durumunu gösterir ve eski profilleri temizler.
+"""App Store Connect API ile imzalama durumunu gösterir (yalnızca okur, hiçbir şeyi değiştirmez).
 
-Uygulama kimliklerinin (bundle ID) yeteneklerini (App Groups vb.) yazdırır, ardından bu
-kimliklere ait profilleri siler; böylece Xcode imzalarken App Group'u içeren güncel
-profilleri yeniden oluşturur. Ortam: ASC_KEY_ID, ASC_ISSUER_ID, KEY_PATH.
+Uygulama kimliklerinin (bundle ID) yeteneklerini (App Groups vb.) ve profillerini yazdırır. Ortam: ASC_KEY_ID, ASC_ISSUER_ID, KEY_PATH.
 Kullanım: python3 scripts/asc_profiles.py com.kasadefteri.app com.kasadefteri.app.MonetaWidget
 """
 import json
@@ -41,7 +39,7 @@ def call(method, path, params=None):
 
 
 for ident in sys.argv[1:]:
-    res = call('GET', '/bundleIds', {'filter[identifier]': ident, 'include': 'bundleIdCapabilities,profiles', 'limit': 5})
+    res = call('GET', '/bundleIds', {'filter[identifier]': ident, 'include': 'bundleIdCapabilities', 'limit': 5})
     items = [b for b in (res or {}).get('data', []) if b['attributes']['identifier'] == ident]
     if not items:
         print(f'{ident}: Apple hesabında kayıtlı değil (Xcode ilk derlemede oluşturur)')
@@ -53,9 +51,7 @@ for ident in sys.argv[1:]:
     print(f'{ident}: yetenekler = {", ".join(sorted(c for c in caps if c)) or "(yok)"}')
     if 'APP_GROUPS' not in caps:
         print(f'::warning::{ident} kimliğinde App Groups açık değil')
-    prof_ids = [p['id'] for p in b.get('relationships', {}).get('profiles', {}).get('data', [])]
-    for p in inc:
-        if p['type'] == 'profiles' and p['id'] in prof_ids:
-            a = p['attributes']
-            print(f'  profil: {a.get("name")} [{a.get("profileType")}, {a.get("profileState")}] → siliniyor')
-            call('DELETE', f'/profiles/{p["id"]}')
+    for p in (call('GET', f'/bundleIds/{b["id"]}/profiles', {'limit': 50}) or {}).get('data', []):
+        a = p['attributes']
+        print(f'  profil: {a.get("name")} [{a.get("profileType")}, {a.get("profileState")}]')
+
