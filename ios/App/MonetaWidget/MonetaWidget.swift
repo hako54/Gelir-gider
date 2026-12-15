@@ -14,7 +14,7 @@ struct Summary: Codable {
     let late: Late?
     let next: [Item]
 
-    static let appGroup = "group.com.kasadefteri.app"
+    static let appGroup = "group.com.kasadefteri.com"
     static let key = "widget.summary"
 
     static func load() -> Summary? {

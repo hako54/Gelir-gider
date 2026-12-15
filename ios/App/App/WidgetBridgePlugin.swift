@@ -6,7 +6,7 @@ import WidgetKit
 /// ve ana ekran widget'ını yeniler.
 @objc(WidgetBridgePlugin)
 public class WidgetBridgePlugin: CAPPlugin, CAPBridgedPlugin {
-    public static let appGroup = "group.com.kasadefteri.app"
+    public static let appGroup = "group.com.kasadefteri.com"
     public static let key = "widget.summary"
 
     public let identifier = "WidgetBridgePlugin"
