@@ -2369,20 +2369,34 @@ function widgetPayload() {
   const items = [...overdueBefore(cm)];
   for (const mm of [cm, addMonths(cm, 1)]) for (const o of occsInMonth(mm)) if (isOpen(o)) items.push(o);
   items.sort((a, b) => a.due.localeCompare(b.due));
-  const when = o => {
-    const n = dayDiff(o.due, t0);
-    return n > 0 ? `${n} gün gecikti` : n === 0 ? 'bugün' : n === -1 ? 'yarın' : dateShort(o.due);
+  // Widget'ta tutarlar kuruşsuz (dar alan)
+  const w = (n, inc) => money(Math.round(n), { inc, dec: 0 });
+  // Aynı planın geciken taksitleri tek satırda toplanır ("4 taksit gecikti")
+  const rows = [], byPlan = {};
+  for (const o of items) {
+    const late = o.due < t0, k = late ? o.plan.id : o.plan.id + o.due;
+    if (byPlan[k]) { byPlan[k].n++; byPlan[k].sum += o.amount; continue; }
+    rows.push(byPlan[k] = { o, late, n: 1, sum: o.amount });
+  }
+  const when = x => {
+    if (x.late) return x.n > 1 ? `${x.n} taksit gecikti` : `${dayDiff(x.o.due, t0)} gün gecikti`;
+    const n = dayDiff(x.o.due, t0);
+    return n === 0 ? 'bugün' : n === -1 ? 'yarın' : dateShort(x.o.due);
   };
   const parts = [];
   if (L.pays.length) parts.push(`${L.pays.length} ödeme`);
   if (L.debts.length) parts.push(`${L.debts.length} borç`);
   if (L.rems.length) parts.push(`${L.rems.length} hatırlatıcı`);
+  // Bu ay hiç kayıt yoksa "kalan ₺0" yerine bu ay (gecikenler dahil) ödenecek tutar gösterilir
+  const dueSum = items.filter(o => o.plan.dir === 'expense' && o.month <= cm).reduce((s2, o) => s2 + o.amount, 0);
+  const head = cur.n ? { headLabel: 'Bu ay kalan', head: money(net, { sign: true, inc: true }), tone: net < 0 ? 'neg' : 'pos' }
+    : { headLabel: 'Bu ay ödenecek', head: w(dueSum), tone: dueSum ? 'due' : 'pos' };
   return {
-    v: 1, month: `${MONTHS[m - 1]} ${y}`,
-    net: money(net, { sign: true, inc: true }), neg: net < 0,
+    v: 2, month: `${MONTHS[m - 1]} ${y}`,
+    net: money(net, { sign: true, inc: true }), neg: net < 0, ...head,
     inc: money(cur.inc, { inc: true }), exp: money(cur.exp),
-    late: L.n ? { text: 'Gecikme: ' + parts.join(', '), amt: L.amt ? money(L.amt) : '' } : null,
-    next: items.slice(0, 3).map(o => ({ name: planName(o.plan), when: when(o), amt: money(o.amount, { inc: o.plan.dir === 'income' }), inc: o.plan.dir === 'income', late: o.due < t0 })),
+    late: L.n ? { text: 'Gecikme: ' + parts.join(', '), amt: L.amt ? w(L.amt) : '' } : null,
+    next: rows.slice(0, 3).map(x => ({ name: planName(x.o.plan), when: when(x), amt: w(x.sum, x.o.plan.dir === 'income'), inc: x.o.plan.dir === 'income', late: x.late })),
   };
 }
 let widgetLast = '', widgetT;

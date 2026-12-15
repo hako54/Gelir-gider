@@ -13,6 +13,10 @@ struct Summary: Codable {
     let exp: String
     let late: Late?
     let next: [Item]
+    // v2: başlık ("Bu ay kalan" ya da "Bu ay ödenecek") ve tonu (pos/neg/due)
+    var headLabel: String? = nil
+    var head: String? = nil
+    var tone: String? = nil
 
     static let appGroup = "group.com.kasadefteri.com"
     static let key = "widget.summary"
@@ -87,11 +91,17 @@ struct LateBadge: View {
 
 struct Balance: View {
     let s: Summary
+    var color: Color {
+        switch s.tone ?? (s.neg ? "neg" : "pos") {
+        case "neg", "due": return .expRed
+        default: return .incGreen
+        }
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Bu ay kalan").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-            Text(s.net).font(.system(size: 26, weight: .bold, design: .rounded))
-                .foregroundStyle(s.neg ? Color.expRed : Color.incGreen)
+            Text(s.headLabel ?? "Bu ay kalan").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+            Text(s.head ?? s.net).font(.system(size: 26, weight: .bold, design: .rounded))
+                .foregroundStyle(color)
                 .lineLimit(1).minimumScaleFactor(0.5)
         }
     }
@@ -122,21 +132,23 @@ struct SmallView: View {
 struct Row: View {
     let item: Summary.Item
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(alignment: .top, spacing: 6) {
             if item.late {
                 Text("!").font(.system(size: 9, weight: .heavy)).foregroundStyle(.white)
-                    .frame(width: 13, height: 13).background(Circle().fill(Color.expRed))
+                    .frame(width: 13, height: 13).background(Circle().fill(Color.expRed)).padding(.top, 1)
             } else {
-                Circle().fill(item.inc ? Color.incGreen : Color.accent).frame(width: 6, height: 6).frame(width: 13)
+                Circle().fill(item.inc ? Color.incGreen : Color.accent).frame(width: 6, height: 6).frame(width: 13, height: 15)
             }
             VStack(alignment: .leading, spacing: 0) {
-                Text(item.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                Text(item.when).font(.system(size: 10)).foregroundStyle(item.late ? Color.expRed : .secondary).lineLimit(1)
+                Text(item.name).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                HStack(spacing: 4) {
+                    Text(item.when).foregroundStyle(item.late ? Color.expRed : .secondary).lineLimit(1).minimumScaleFactor(0.8)
+                    Spacer(minLength: 2)
+                    Text(item.amt).fontWeight(.semibold)
+                        .foregroundStyle(item.inc ? Color.incGreen : (item.late ? Color.expRed : .primary))
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }.font(.system(size: 11, design: .rounded))
             }
-            Spacer(minLength: 4)
-            Text(item.amt).font(.system(size: 12, weight: .semibold, design: .rounded))
-                .foregroundStyle(item.inc ? Color.incGreen : (item.late ? Color.expRed : .primary))
-                .lineLimit(1).minimumScaleFactor(0.7)
         }
     }
 }
@@ -151,7 +163,7 @@ struct MediumView: View {
                 Spacer(minLength: 0)
                 Balance(s: s)
                 Spacer(minLength: 0)
-                if let late = s.late { LateBadge(late: late, compact: true) }
+                if let late = s.late { LateBadge(late: late, compact: false) }
                 else {
                     HStack(spacing: 8) {
                         Label { Text(s.inc) } icon: { Circle().fill(Color.incGreen).frame(width: 6, height: 6) }
@@ -159,8 +171,8 @@ struct MediumView: View {
                     }.font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            VStack(alignment: .leading, spacing: 7) {
+            .frame(width: 118, alignment: .leading)
+            VStack(alignment: .leading, spacing: 6) {
                 Text("Sıradaki ödemeler").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
                 if s.next.isEmpty {
                     Spacer(minLength: 0)
