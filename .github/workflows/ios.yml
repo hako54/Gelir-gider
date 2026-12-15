@@ -61,6 +61,12 @@ jobs:
           # TestFlight her yüklemede daha büyük bir derleme numarası ister
           echo "BUILD_NUM=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
 
+      - name: İmzalama durumunu göster, eski profilleri temizle
+        run: |
+          python3 -m pip install --quiet --break-system-packages 'pyjwt[crypto]' || python3 -m pip install --quiet 'pyjwt[crypto]'
+          python3 scripts/asc_profiles.py com.kasadefteri.app com.kasadefteri.app.MonetaWidget
+          rm -rf ~/Library/MobileDevice/"Provisioning Profiles" ~/Library/Developer/Xcode/UserData/"Provisioning Profiles"
+
       - name: Arşivle (imzalama otomatik)
         run: |
           set -o pipefail
@@ -72,7 +78,16 @@ jobs:
             -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="$BUILD_NUM" \
             | tee "$RUNNER_TEMP/archive.log" | grep -E "error:|warning: .*(sign|provision)|\*\* ARCHIVE" || true
-          test -d "$RUNNER_TEMP/App.xcarchive" || { tail -80 "$RUNNER_TEMP/archive.log"; exit 1; }
+          if [ ! -d "$RUNNER_TEMP/App.xcarchive" ]; then
+            tail -80 "$RUNNER_TEMP/archive.log"
+            echo "--- indirilen profillerdeki App Group değerleri ---"
+            for f in ~/Library/MobileDevice/"Provisioning Profiles"/* ~/Library/Developer/Xcode/UserData/"Provisioning Profiles"/*; do
+              [ -f "$f" ] || continue
+              security cms -D -i "$f" > "$RUNNER_TEMP/p.plist" 2>/dev/null || continue
+              echo "$(/usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/p.plist"): $(/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.security.application-groups' "$RUNNER_TEMP/p.plist" 2>&1 | tr -s ' \n' ' ')"
+            done
+            exit 1
+          fi
 
       - name: TestFlight'a yükle
         run: |
