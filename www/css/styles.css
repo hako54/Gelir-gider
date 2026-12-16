@@ -408,6 +408,7 @@ textarea { min-height: 120px; font-family: ui-monospace, SFMono-Regular, Menlo, 
 /* ---------- mobil uygulama (Capacitor) ---------- */
 html.native .topbar { top: 0; padding-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)); }
 html.native body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transparent; }
+html { -webkit-tap-highlight-color: transparent; }
 html.native .brand { pointer-events: none; }
 
 /* ---------- sesli / yazılı hızlı ekleme ---------- */

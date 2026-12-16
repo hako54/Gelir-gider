@@ -1104,7 +1104,7 @@ function renderAyarlar() {
         ${ui.user ? '' : '<button type="button" class="btn" data-act="loadDemo">Örnek verileri yükle</button>'}
         <button type="button" class="btn danger" data-act="wipe">Tüm verileri sil</button>
       </div>
-      <p class="muted small" style="margin-top:16px">Moneta 1.2 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
+      <p class="muted small" style="margin-top:16px">Moneta 1.2.1 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
       <p class="muted small"><a href="https://hako54.github.io/Gelir-gider/gizlilik.html" target="_blank" rel="noopener">Gizlilik politikası</a> · <a href="https://hako54.github.io/Gelir-gider/destek.html" target="_blank" rel="noopener">Destek</a></p>
     </div>
   </div>`;
@@ -1668,7 +1668,19 @@ function listenIOS(onPartial) {
       if (!t || done) return;
       last = t; onPartial && onPartial(t);
       clearTimeout(idle); idle = setTimeout(finish, 1600);
-    })).then(h => { handle = h; return SpeechP.start({ language: 'tr-TR', maxResults: 1, partialResults: true, popup: false }); })
+    })).then(async h => {
+      handle = h;
+      // Önceki (yarım kalmış) bir dinleme hâlâ açıksa önce kapat; "Ongoing speech recognition" hatasında bir kez daha dene
+      try { await SpeechP.stop(); } catch { /* yok say */ }
+      await new Promise(r => setTimeout(r, 250));
+      const opts = { language: 'tr-TR', maxResults: 1, partialResults: true, popup: false };
+      try { return await SpeechP.start(opts); } catch (e) {
+        if (!/ongoing/i.test(String(e && e.message))) throw e;
+        try { await SpeechP.stop(); } catch { /* yok say */ }
+        await new Promise(r => setTimeout(r, 700));
+        return SpeechP.start(opts);
+      }
+    })
       .then(() => { idle = setTimeout(finish, 7000); hard = setTimeout(finish, 15000); })
       .catch(e => { if (done) return; done = true; stopListening = null; clearTimeout(idle); clearTimeout(hard); try { handle && handle.remove(); } catch { /* yok say */ } reject(new Error(e && e.message ? 'Ses tanınamadı: ' + e.message : 'Ses tanınamadı.')); });
   });
