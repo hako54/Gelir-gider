@@ -1094,6 +1094,7 @@ function renderAyarlar() {
         <button type="button" class="btn danger" data-act="wipe">Tüm verileri sil</button>
       </div>
       <p class="muted small" style="margin-top:16px">Moneta 1.2 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
+      <p class="muted small"><a href="https://hako54.github.io/Gelir-gider/gizlilik.html" target="_blank" rel="noopener">Gizlilik politikası</a> · <a href="https://hako54.github.io/Gelir-gider/destek.html" target="_blank" rel="noopener">Destek</a></p>
     </div>
   </div>`;
 }

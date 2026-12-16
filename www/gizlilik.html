@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moneta – Gizlilik Politikası</title>
+<style>
+  :root { --bg:#f1f6fd; --card:#fff; --ink:#14223a; --muted:#5b6b85; --accent:#1a5fd0; --line:#dbe5f3; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0a1220; --card:#121d31; --ink:#e7eefb; --muted:#9db0cc; --accent:#6fa6ff; --line:#22314b; } }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:32px 16px 64px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:24px; }
+  h1 { font-size:28px; margin:0 0 4px; } h2 { font-size:19px; margin:28px 0 6px; }
+  p, li { color:var(--ink); } .muted { color:var(--muted); font-size:14px; }
+  a { color:var(--accent); } ul { padding-left:20px; }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:700; color:var(--accent); margin-bottom:20px; text-decoration:none; }
+  .brand img { width:36px; height:36px; border-radius:9px; }
+</style>
+</head>
+<body>
+<main>
+  <a class="brand" href="./"><img src="icons/icon-192.png" alt="">Moneta</a>
+  <div class="card">
+    <h1>Gizlilik Politikası</h1>
+    <p class="muted">Son güncelleme: 16 Aralık 2026</p>
+
+    <p>Moneta, kişisel gelir, gider, düzenli ödeme ve borç takibi için geliştirilmiş bir uygulamadır. Bu politika, uygulamanın hangi verileri nasıl işlediğini açıklar.</p>
+
+    <h2>Kısaca</h2>
+    <ul>
+      <li>Reklam yok, izleme (tracking) yok, analiz aracı yok.</li>
+      <li>Verilerin üçüncü kişilere satılmaz, paylaşılmaz.</li>
+      <li>Hesap açmazsan tüm veriler yalnızca cihazında kalır.</li>
+      <li>Hesabını ve tüm verilerini uygulama içinden istediğin an silebilirsin.</li>
+    </ul>
+
+    <h2>Cihazda saklanan veriler</h2>
+    <p>Girdiğin gelir ve gider kayıtları, ödeme planları, borçlar, hatırlatıcılar ve ayarlar cihazının kendi depolamasında tutulur. Hesap açmadığın sürece bu veriler hiçbir sunucuya gönderilmez.</p>
+
+    <h2>Hesap ve eşitleme (isteğe bağlı)</h2>
+    <p>Verilerini birden fazla cihazda görmek için hesap açabilirsin. Bu durumda:</p>
+    <ul>
+      <li><b>E-posta adresin</b> giriş yapabilmen için saklanır.</li>
+      <li><b>Kayıtların</b> (tutarlar, açıklamalar, tarihler, kategoriler) şifreli bağlantı (HTTPS) üzerinden Avrupa Birliği'ndeki (Frankfurt) sunuculara eşitlenir. Altyapı sağlayıcısı Supabase'dir.</li>
+      <li>Her kullanıcı yalnızca kendi kayıtlarına erişebilir; veritabanı satır düzeyinde güvenlik kurallarıyla korunur.</li>
+      <li>Bu veriler yalnızca eşitleme hizmetini sunmak için kullanılır.</li>
+    </ul>
+
+    <h2>Sesle kayıt</h2>
+    <p>Sesle kayıt özelliğini kullanırsan söylediklerin cihazın konuşma tanıma hizmetiyle (iPhone'da Apple, Android'de Google) yazıya çevrilir. Moneta ses kaydını saklamaz; yalnızca ortaya çıkan metinden kayıt formunu doldurur. Bu özelliği kullanmak zorunlu değildir.</p>
+
+    <h2>Bildirimler ve widget</h2>
+    <p>Ödeme hatırlatma bildirimleri cihazında yerel olarak oluşturulur. Ana ekran widget'ı, gösterdiği özeti cihaz içinde uygulamadan alır; bu bilgiler cihaz dışına çıkmaz.</p>
+
+    <h2>Verilerin silinmesi</h2>
+    <ul>
+      <li><b>Cihazdaki veriler:</b> Ayarlar → Tüm verileri sil ya da uygulamayı kaldırmak.</li>
+      <li><b>Hesap ve bulut verileri:</b> Ayarlar → Hesap ve eşitleme → Hesabı sil. Hesabın ve sunucudaki tüm kayıtların kalıcı olarak silinir.</li>
+    </ul>
+
+    <h2>Çocuklar</h2>
+    <p>Moneta 13 yaşından küçük çocuklara yönelik değildir ve bilerek onlardan veri toplamaz.</p>
+
+    <h2>Değişiklikler ve iletişim</h2>
+    <p>Bu politika değişirse güncel hali bu sayfada yayınlanır. Soruların için <a href="destek.html">destek sayfasını</a> kullanabilirsin.</p>
+
+    <h2 lang="en">Summary in English</h2>
+    <p lang="en">Moneta is a personal finance tracker. There are no ads, no tracking and no analytics, and your data is never sold or shared. Without an account, all data stays on your device. If you create an optional account, your email address and records are synced over HTTPS to servers in the EU (Frankfurt, provided by Supabase) solely to sync your devices; each user can only access their own records. Voice input is transcribed by your device's speech recognition service (Apple or Google); Moneta does not store audio. You can delete your account and all cloud data at any time in Settings → Account → Delete account.</p>
+  </div>
+</main>
+</body>
+</html>
