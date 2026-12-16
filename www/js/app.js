@@ -1647,23 +1647,65 @@ function reminderSheet(r, draft) {
 const SpeechP = plugin('SpeechRecognition');
 const WebSR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const voiceSupported = () => !!(SpeechP || WebSR);
-async function listen() {
+let stopListening = null;
+sheet.addEventListener('close', () => { if (stopListening) stopListening(); });
+// iOS'ta tanıma, dinleme durdurulmadan sonuç vermez: anlık sonuçlar dinlenir, konuşma
+// 1,6 sn durunca (ya da mikrofona yeniden dokunulunca) dinleme bitirilir.
+function listenIOS(onPartial) {
+  return new Promise((resolve, reject) => {
+    let last = '', done = false, idle, hard, handle;
+    const finish = async () => {
+      if (done) return;
+      done = true; stopListening = null;
+      clearTimeout(idle); clearTimeout(hard);
+      try { await SpeechP.stop(); } catch { /* zaten durmuş olabilir */ }
+      try { handle && handle.remove(); } catch { /* yok say */ }
+      resolve(last);
+    };
+    stopListening = finish;
+    Promise.resolve(SpeechP.addListener('partialResults', d => {
+      const t = d && d.matches && d.matches[0];
+      if (!t || done) return;
+      last = t; onPartial && onPartial(t);
+      clearTimeout(idle); idle = setTimeout(finish, 1600);
+    })).then(h => { handle = h; return SpeechP.start({ language: 'tr-TR', maxResults: 1, partialResults: true, popup: false }); })
+      .then(() => { idle = setTimeout(finish, 7000); hard = setTimeout(finish, 15000); })
+      .catch(e => { if (done) return; done = true; stopListening = null; clearTimeout(idle); clearTimeout(hard); try { handle && handle.remove(); } catch { /* yok say */ } reject(new Error(e && e.message ? 'Ses tanınamadı: ' + e.message : 'Ses tanınamadı.')); });
+  });
+}
+async function listen(onPartial) {
   if (SpeechP) {
     const { available } = await SpeechP.available();
     if (!available) throw new Error('Bu cihazda ses tanıma kullanılamıyor.');
     let perm = await SpeechP.checkPermissions();
     if (perm.speechRecognition !== 'granted') perm = await SpeechP.requestPermissions();
     if (perm.speechRecognition !== 'granted') throw new Error('Mikrofon izni verilmedi. Telefon ayarlarından izin verebilirsin.');
+    if (Cap.getPlatform && Cap.getPlatform() === 'ios') return listenIOS(onPartial);
     const r = await SpeechP.start({ language: 'tr-TR', maxResults: 1, prompt: 'Söyle: “markete 450 lira harcadım”', partialResults: false, popup: true });
     return (r.matches && r.matches[0]) || '';
   }
+  // Tarayıcı: anlık sonuçlar gösterilir; konuşma durunca ya da mikrofona dokununca biter
   return new Promise((resolve, reject) => {
     const r = new WebSR();
-    r.lang = 'tr-TR'; r.interimResults = false; r.maxAlternatives = 1;
-    r.onresult = e => resolve(e.results[0][0].transcript);
-    r.onerror = e => reject(new Error(e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Mikrofon izni verilmedi.' : e.error === 'no-speech' ? 'Ses duyulmadı, tekrar dene.' : 'Ses tanınamadı, yazarak da ekleyebilirsin.'));
-    r.onend = () => resolve('');
-    r.start();
+    let last = '', done = false, idle, hard;
+    const end = (fn, v) => { if (done) return; done = true; stopListening = null; clearTimeout(idle); clearTimeout(hard); try { r.abort(); } catch { /* yok say */ } fn(v); };
+    const finish = () => end(resolve, last);
+    stopListening = finish;
+    r.lang = 'tr-TR'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
+    r.onresult = e => {
+      last = Array.from(e.results).map(x => x[0].transcript).join(' ').trim();
+      if (last && onPartial) onPartial(last);
+      clearTimeout(idle);
+      if (e.results[e.results.length - 1].isFinal) finish(); else idle = setTimeout(finish, 1600);
+    };
+    r.onerror = e => {
+      if (e.error === 'aborted') return;
+      if (last) return finish();
+      end(reject, new Error(e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Mikrofon izni verilmedi. Ayarlar → Safari → Mikrofon bölümünden izin verebilirsin.' : e.error === 'no-speech' ? 'Ses duyulmadı, tekrar dene.' : 'Ses tanınamadı, yazarak da ekleyebilirsin.'));
+    };
+    r.onend = () => finish();
+    hard = setTimeout(finish, 15000);
+    try { r.start(); } catch (e) { end(reject, new Error('Ses tanıma başlatılamadı, yazarak ekleyebilirsin.')); }
   });
 }
 const QUICK_EXAMPLES = ['markete 450 lira harcadım', 'maaş 68 bin geldi', "Ahmet'e 2 bin lira borç verdim", "yarın saat 10'da kiracıyı aramayı hatırlat", 'dün benzine 1500 lira', "her ayın 1'inde sayaç okumayı hatırlat"];
@@ -1689,10 +1731,11 @@ function quickSheet(autoListen) {
     $('#qForm', el).addEventListener('submit', e => { e.preventDefault(); go(); });
     $$('[data-ex]', el).forEach(b => b.addEventListener('click', () => { inp.value = b.dataset.ex; inp.focus(); }));
     const startListen = async () => {
-      if (!mic || mic.classList.contains('on')) return;
-      mic.classList.add('on'); stateEl.textContent = 'Dinliyorum…';
+      if (!mic) return;
+      if (mic.classList.contains('on')) { if (stopListening) stopListening(); return; }
+      mic.classList.add('on'); stateEl.textContent = 'Dinliyorum… bitince sus ya da mikrofona dokun.';
       try {
-        const t = await listen();
+        const t = await listen(part => { inp.value = part; stateEl.textContent = 'Dinliyorum… bitince sus ya da mikrofona dokun.'; });
         mic.classList.remove('on');
         if (!t) { stateEl.textContent = 'Ses duyulmadı, tekrar dene ya da yaz.'; return; }
         inp.value = t; stateEl.textContent = `Duyduğum: “${t}”`;
