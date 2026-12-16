@@ -44,6 +44,7 @@ const ICON = {
   eyeOff: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.6 3.5M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/></svg>',
   edit: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4zM13.5 6.5l4 4"/></svg>',
   trash: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+  camera: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h2l1.5-2h6l1.5 2h2A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.5"/></svg>',
   mic: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5"/></svg>',
 };
 
@@ -138,6 +139,8 @@ const Prefs = plugin('Preferences'), Notif = plugin('LocalNotifications'), AppP 
 const FS = plugin('Filesystem'), ShareP = plugin('Share');
 // iOS ana ekran widget'ı için yerel köprü (ios/App/App/WidgetBridgePlugin.swift)
 const WidgetP = isNative && Cap.getPlatform && Cap.getPlatform() === 'ios' ? plugin('WidgetBridge') : null;
+// iOS'ta fiş/fatura yazıları cihaz üzerinde Apple Vision ile okunur (ios/App/App/ReceiptOCRPlugin.swift)
+const OcrP = isNative && Cap.getPlatform && Cap.getPlatform() === 'ios' ? plugin('ReceiptOCR') : null;
 if (isNative) document.documentElement.classList.add('native');
 
 /* ================= depolama ================= */
@@ -582,7 +585,10 @@ function renderAna() {
       <button type="button" class="big-btn inc" data-act="addType" data-type="income"><span>+</span>Gelir ekle</button>
       <button type="button" class="big-btn exp" data-act="addType" data-type="expense"><span>−</span>Gider ekle</button>
     </div>
-    <button type="button" class="say-hint" data-act="quick" data-listen="1">${ICON.mic}<span>ya da söyle: <i>“markete 450 lira harcadım”</i></span></button>
+    <div class="quick-row">
+      <button type="button" class="say-hint" data-act="quick" data-listen="1">${ICON.mic}<span>ya da söyle: <i>“markete 450 lira harcadım”</i></span></button>
+      <button type="button" class="say-hint scan-btn" data-act="scan">${ICON.camera}<span>Fiş / fatura</span></button>
+    </div>
     ${startCardHtml()}
     <div class="card">
       <div class="list-head"><h2>Yaklaşan ödemeler</h2><button type="button" class="linkbtn" data-act="tab" data-tab="odemeler">Tümü ›</button></div>
@@ -1104,7 +1110,7 @@ function renderAyarlar() {
         ${ui.user ? '' : '<button type="button" class="btn" data-act="loadDemo">Örnek verileri yükle</button>'}
         <button type="button" class="btn danger" data-act="wipe">Tüm verileri sil</button>
       </div>
-      <p class="muted small" style="margin-top:16px">Moneta 1.2.1 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
+      <p class="muted small" style="margin-top:16px">Moneta 1.2.2 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
       <p class="muted small"><a href="https://hako54.github.io/Gelir-gider/gizlilik.html" target="_blank" rel="noopener">Gizlilik politikası</a> · <a href="https://hako54.github.io/Gelir-gider/destek.html" target="_blank" rel="noopener">Destek</a></p>
     </div>
   </div>`;
@@ -1233,6 +1239,7 @@ function txSheet(tx, draft) {
       <div style="display:flex;gap:8px">${edit ? '' : `<button type="button" class="icon-btn" data-act="quick" data-listen="1" aria-label="Sesle ya da yazarak ekle" title="Sesle ekle">${ICON.mic.replace('width="22" height="22"', 'width="17" height="17"')}</button>`}
       <button type="button" class="icon-btn" data-close aria-label="Kapat">${ICON.close}</button></div></div>
     ${draft?.heard ? `<p class="note-box">Duyduğum: “${esc(draft.heard)}”. Kontrol edip kaydet.</p>` : ''}
+    ${draft?.scanned ? `<p class="note-box">${esc(draft.scanned)}</p>` : ''}
     <div class="seg wide" id="f-type">
       <button type="button" data-v="expense"><i class="dot exp"></i>Gider</button>
       <button type="button" data-v="income"><i class="dot inc"></i>Gelir</button></div>
@@ -1737,7 +1744,8 @@ function quickSheet(autoListen) {
     </div>
     <p class="muted small" id="q-state" style="margin:-4px 0 0">${voiceSupported() ? 'Mikrofona dokun ve konuş.' : 'Bu tarayıcıda ses tanıma yok; yazarak ekleyebilirsin.'}</p>
     <div class="chips">${QUICK_EXAMPLES.map(x => `<button type="button" class="chip" data-ex="${esc(x)}">${esc(x)}</button>`).join('')}</div>
-    <button type="submit" class="btn primary block">Devam</button></form>`, el => {
+    <button type="submit" class="btn primary block">Devam</button>
+    <button type="button" class="btn block scan-line" data-act="scan">${ICON.camera}<span>Fiş / fatura fotoğrafından ekle</span></button></form>`, el => {
     const inp = $('#q-text', el), stateEl = $('#q-state', el), mic = $('#q-mic', el);
     const go = () => { const t = inp.value.trim(); if (!t) { inp.focus(); return; } routeCommand(parseCommand(t)); };
     $('#qForm', el).addEventListener('submit', e => { e.preventDefault(); go(); });
@@ -1757,6 +1765,123 @@ function quickSheet(autoListen) {
     mic?.addEventListener('click', startListen);
     if (autoListen && mic) startListen(); else setTimeout(() => inp.focus(), 50);
   });
+}
+
+/* ================= fiş / fatura fotoğrafından kayıt ================= */
+// Fotoğraf seçilir (kamera ya da galeri), küçültülür, yazıları okunur (iOS: Apple Vision, cihazda;
+// diğerleri: Tesseract.js) ve toplam tutar, tarih, işyeri adı ile kayıt formu doldurulur.
+function pickImage() {
+  return new Promise(resolve => {
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = 'image/*'; inp.style.display = 'none';
+    inp.addEventListener('change', () => { resolve(inp.files && inp.files[0] || null); inp.remove(); });
+    document.body.appendChild(inp); inp.click();
+  });
+}
+async function imageToCanvas(file, max = 2000) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Fotoğraf açılamadı.')); i.src = url; });
+    const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return c;
+  } finally { URL.revokeObjectURL(url); }
+}
+// Vision her kelime grubunu ayrı kutu olarak döndürür; aynı satırdakiler (ör. "TOPLAM" ve "*245,50") birleştirilir
+function groupLines(items) {
+  const sorted = items.slice().sort((a, b) => a.y - b.y || a.x - b.x), lines = [];
+  for (const it of sorted) {
+    const cy = it.y + it.h / 2;
+    const line = lines.find(l => Math.abs(l.cy - cy) < Math.max(l.h, it.h) * 0.55);
+    if (line) { line.parts.push(it); line.cy = (line.cy + cy) / 2; line.h = Math.max(line.h, it.h); }
+    else lines.push({ cy, h: it.h, parts: [it] });
+  }
+  return lines.sort((a, b) => a.cy - b.cy).map(l => l.parts.sort((a, b) => a.x - b.x).map(p => p.text).join(' '));
+}
+let tessLoad = null;
+function loadTesseract() {
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  if (!navigator.onLine) return Promise.reject(new Error('Fiş okuma ilk kullanımda internet bağlantısı ister.'));
+  return tessLoad || (tessLoad = new Promise((res, rej) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+    sc.onload = () => res(window.Tesseract);
+    sc.onerror = () => { tessLoad = null; rej(new Error('Fiş okuma aracı yüklenemedi; internet bağlantını kontrol et.')); };
+    document.head.appendChild(sc);
+  }));
+}
+async function readReceiptLines(file) {
+  const canvas = await imageToCanvas(file);
+  if (OcrP) {
+    const image = canvas.toDataURL('image/jpeg', 0.88).split(',')[1];
+    const { items } = await OcrP.recognize({ image });
+    return groupLines(items || []);
+  }
+  const T = await loadTesseract();
+  const { data } = await T.recognize(canvas, 'tur+eng');
+  return String(data.text || '').split('\n');
+}
+// Türkçe fiş/fatura tutarı: "1.234,56", "245,50", "*245,50", "245.50"
+const RC_AMT = /(?:^|[\s*₺:=])(\d{1,3}(?:[.\s]\d{3})*,\d{2}|\d+,\d{2}|\d{1,3}(?:,\d{3})*\.\d{2}|\d+\.\d{2})(?!\d)/g;
+function receiptAmounts(line) {
+  const out = [];
+  for (const m of String(line).matchAll(RC_AMT)) { const n = parseAmount(m[1].replace(/\s/g, '')); if (n > 0 && n < 1e7) out.push(n); }
+  return out;
+}
+function parseReceipt(lines) {
+  lines = lines.map(l => String(l).trim()).filter(Boolean);
+  const A = lines.map(asc);
+  // 1) Tutar: önce "ödenecek / genel toplam / toplam" satırları (KDV ve ara toplam hariç), sonra en büyük tutar
+  let amount = null;
+  const prio = [/odenecek (tutar|toplam)|odenecek$|fatura tutari|genel toplam|toplam tutar|tahsil edilen/, /\btoplam\b|\btop\b|\btutar\b|\btotal\b/];
+  for (const re of prio) {
+    for (let i = A.length - 1; i >= 0 && amount == null; i--) {
+      if (!re.test(A[i]) || /kdv|ara ?toplam|indirim|para ustu|nakit|kart no/.test(A[i])) continue;
+      const own = receiptAmounts(lines[i]);
+      const next = own.length ? own : receiptAmounts(lines[i + 1] || '');
+      if (next.length) amount = next[next.length - 1];
+    }
+    if (amount != null) break;
+  }
+  if (amount == null) { const all = lines.flatMap(receiptAmounts); if (all.length) amount = Math.max(...all); }
+  // 2) Tarih: gg.aa.yyyy / gg/aa/yyyy / gg-aa-yy (son ödeme tarihi tercih edilmez; işlem tarihi alınır)
+  let date = null;
+  for (let i = 0; i < lines.length && !date; i++) {
+    if (/son odeme/.test(A[i])) continue;
+    const m = lines[i].match(/\b(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\b/);
+    if (!m) continue;
+    let [, d, mo, y] = m.map(Number); if (y < 100) y += 2000;
+    if (d >= 1 && d <= 31 && mo >= 1 && mo <= 12 && y >= 2000 && y <= 2100) {
+      const iso = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      if (iso <= ymd(addDays(new Date(), 1))) date = iso;
+    }
+  }
+  // 3) İşyeri: ilk anlamlı yazı satırı (tarih, saat, adres, fiş no, vergi bilgisi değil)
+  const merchant = lines.find((l, i) => /\p{L}{3,}/u.test(l) && !/tarih|saat|fis|fatura no|vergi|v\.?d\.?|vkn|tckn|adres|mah\.|cad\.|sok\.|no:|tel|www|e-?arsiv|kdv/.test(A[i]) && !receiptAmounts(l).length) || '';
+  const all = ' ' + A.join(' ') + ' ';
+  // ödeme şekli ve yasal satırlar kategori tahminini bozmasın (KREDİ KARTI, VERGİ DAİRESİ, e-Arşiv Fatura…)
+  const clean = all.replace(/kredi karti|banka karti|kart no|nakit|vergi dairesi|vergi no|\bv\.? ?d\b\.?|e-?arsiv fatura|e-?fatura|fatura no|\bkdv\b|topkdv|ara ?toplam/g, ' ');
+  const category = guessCategory(clean, 'expense');
+  // yalnız faturalarda açık ödemeyle eşleştir (market fişindeki "KREDI KARTI" satırı kart borcu sanılmasın)
+  const occ = /fatura/.test(all) ? matchPlanOcc(all.replace(/kredi karti|banka karti/g, ' '), 'expense') : null;
+  return { amount, date, merchant: merchant.replace(/\s+/g, ' ').slice(0, 40), category, occKey: occ ? occ.key : null };
+}
+async function scanReceipt() {
+  const file = await pickImage();
+  if (!file) return;
+  toast('Fiş okunuyor…');
+  try {
+    const lines = await readReceiptLines(file);
+    if (!lines.some(l => /\d/.test(l))) throw new Error('Fotoğrafta yazı bulunamadı. Fişi düz ve aydınlık çekip tekrar dene.');
+    const r = parseReceipt(lines);
+    const bits = [r.merchant && `“${r.merchant}”`, r.amount && money(r.amount), r.date && dateShort(r.date)].filter(Boolean);
+    txSheet(null, { type: 'expense', amount: r.amount, date: r.date || today(), category: r.category, note: r.merchant, occKey: r.occKey,
+      scanned: bits.length ? `Fişten okunan: ${bits.join(' · ')}. Kontrol edip kaydet.` : 'Fişten tutar okunamadı; bilgileri elle girebilirsin.' });
+  } catch (e) {
+    toast(e.message || 'Fiş okunamadı.');
+  }
 }
 
 /* ================= sesli / yazılı komut ayrıştırıcı ================= */
@@ -2367,6 +2492,7 @@ const actions = {
   add: () => txSheet(),
   addType: a => txSheet(null, { type: a.dataset.type }),
   setup: () => setupSheet(),
+  scan: () => { closeSheet(); scanReceipt(); },
   startDone: () => { state.settings.startDone = true; save(); render(); },
   quick: a => quickSheet(a.dataset.listen === '1'),
   newDebt: () => debtSheet(),

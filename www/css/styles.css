@@ -269,7 +269,9 @@ input:focus, select:focus, textarea:focus { outline: 2px solid color-mix(in srgb
 .ytable { border-collapse: separate; border-spacing: 3px; width: 100%; min-width: 860px; font-size: 12px; }
 .ytable th { font-weight: 700; color: var(--ink-3); text-align: center; padding: 4px 2px; }
 .ytable th.cur { color: var(--accent); }
-.ytable th:first-child, .ytable td:first-child { text-align: left; position: sticky; left: 0; background: var(--surface); z-index: 1; min-width: 150px; max-width: 170px; padding-right: 8px; }
+.ytable th:first-child, .ytable td:first-child { text-align: left; position: sticky; left: 0; background: var(--surface); z-index: 2; min-width: 150px; max-width: 170px; padding-right: 8px; }
+/* Hücre aralıkları (border-spacing) ve kaydırma kenarı yapışkan sütunun arkasından görünmesin */
+.ytable th:first-child, .ytable td:first-child { box-shadow: 0 0 0 3px var(--surface), -10px 0 0 3px var(--surface), 6px 0 8px -6px rgba(10, 30, 60, .18); }
 .ytable td:first-child b { display: block; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ytable td:first-child small { color: var(--ink-3); }
 .ycell {
@@ -409,6 +411,8 @@ textarea { min-height: 120px; font-family: ui-monospace, SFMono-Regular, Menlo, 
 html.native .topbar { top: 0; padding-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)); }
 html.native body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transparent; }
 html { -webkit-tap-highlight-color: transparent; }
+html, body { overscroll-behavior: none; }
+.scroll-x { overscroll-behavior-x: contain; }
 html.native .brand { pointer-events: none; }
 
 /* ---------- sesli / yazılı hızlı ekleme ---------- */
@@ -480,6 +484,11 @@ html:not(.simple) .tabs [data-tab="ana"] { display: none; }
 }
 .say-hint svg { color: var(--accent); flex: none; }
 .say-hint i { color: var(--ink-3); }
+.quick-row { display: flex; gap: 8px; }
+.quick-row .say-hint:first-child { flex: 1; min-width: 0; }
+.scan-btn { flex: none; white-space: nowrap; }
+.scan-line { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.scan-line svg { color: var(--accent); }
 .swipe-tip { margin: 8px 6px 0; }
 .more-links { display: flex; flex-direction: column; gap: 10px; }
 .more-link {

@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Fiş ve faturaların fotoğrafını çekip tutarı otomatik okuyabilmen için kamera kullanılır.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Galerideki fiş ve fatura fotoğraflarından kayıt ekleyebilmen için fotoğraflarına erişilir.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Gelir, gider, borç ve hatırlatıcıları sesle ekleyebilmen için mikrofon kullanılır.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
