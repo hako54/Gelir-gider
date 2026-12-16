@@ -563,16 +563,27 @@ function renderAna() {
   const borrowed = openDebts.filter(d => d.dir === 'borrowed').reduce((s, d) => s + debtLeft(d), 0);
   const instTotal = installmentDebts().reduce((s, x) => s + x.st.remAmt, 0);
   const [y, m] = cm.split('-').map(Number);
-  el.innerHTML = `${lateAlertHtml()}<div class="card hero ${net < 0 ? 'neg' : ''}">
+  // Bu ay henüz kayıt yoksa "kalan ₺0" yerine bu ay (gecikenler dahil) ödenecek tutar gösterilir
+  const dueOpen = [...overdueBefore(cm), ...occsInMonth(cm).filter(isOpen)].filter(o => o.plan.dir === 'expense');
+  const dueSum = dueOpen.reduce((s2, o) => s2 + o.amount, 0);
+  const hero = cur.n || !dueOpen.length
+    ? `<div class="card hero ${net < 0 ? 'neg' : ''}">
       <div class="eyebrow">${MONTHS[m - 1]} ${y} · kalan</div>
       <div class="hero-val">${money(net, { sign: true, inc: true })}</div>
       <div class="hero-sub"><span><i class="dot inc"></i>Gelir <b>${money(cur.inc, { inc: true })}</b></span><span><i class="dot exp"></i>Gider <b>${money(cur.exp)}</b></span></div>
-    </div>
+    </div>`
+    : `<div class="card hero due">
+      <div class="eyebrow">${MONTHS[m - 1]} ${y} · ödenecek</div>
+      <div class="hero-val">${money(dueSum)}</div>
+      <div class="hero-sub"><span>${dueOpen.length} ödeme bekliyor · gelir ve giderlerini ekledikçe kalan tutar burada hesaplanır</span></div>
+    </div>`;
+  el.innerHTML = `${lateAlertHtml()}${hero}
     <div class="big-add">
       <button type="button" class="big-btn inc" data-act="addType" data-type="income"><span>+</span>Gelir ekle</button>
       <button type="button" class="big-btn exp" data-act="addType" data-type="expense"><span>−</span>Gider ekle</button>
     </div>
     <button type="button" class="say-hint" data-act="quick" data-listen="1">${ICON.mic}<span>ya da söyle: <i>“markete 450 lira harcadım”</i></span></button>
+    ${startCardHtml()}
     <div class="card">
       <div class="list-head"><h2>Yaklaşan ödemeler</h2><button type="button" class="linkbtn" data-act="tab" data-tab="odemeler">Tümü ›</button></div>
       ${payAttentionHtml(4)}${extraAttentionHtml(2, 3)}
@@ -1135,6 +1146,80 @@ function bindAmount(input) {
 }
 const sym = () => SYMBOL[state.settings.currency] || '';
 
+/* ---- ilk açılış: karşılama ve hızlı kurulum ---- */
+function welcomeSheet() {
+  openSheet(`<div class="welcome">
+    <div class="welcome-logo" aria-hidden="true"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M9 21.5h14M10.5 18V12M16 18V9M21.5 18v-4" stroke="#fff" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg></div>
+    <h3>Moneta’ya hoş geldin</h3>
+    <p>Gelirini, giderini, kredi ve faturalarını tek yerde takip et. Ödemesi geçen her şey seni uyarır.</p>
+    <ul class="welcome-points">
+      <li><b>1 dakikada kurulum</b><span>Maaşını ve düzenli ödemelerini gir, gerisi kendiliğinden listelenir.</span></li>
+      <li><b>Hızlı kayıt</b><span>“Gider ekle”ye dokun ya da söyle: “markete 450 lira harcadım”.</span></li>
+      <li><b>Gizli kalır</b><span>Veriler cihazında. Göz simgesiyle tutarları yıldızla.</span></li>
+    </ul>
+    <button type="button" class="btn primary block" id="w-start">Kendi bilgilerimle başla</button>
+    <button type="button" class="btn ghost block" id="w-demo">Önce örneklerle gez</button>
+  </div>`, el => {
+    $('#w-start', el).addEventListener('click', () => setupSheet());
+    $('#w-demo', el).addEventListener('click', () => { state = emptyState(state.settings); seedDemo(state); commit('Örnek veriler yüklendi. Hazır olunca üstteki düğmeyle temizleyebilirsin.'); });
+  });
+}
+const SETUP_KINDS = [['kira', 1], ['aidat', 5], ['elektrik', 20], ['su', 20], ['dogalgaz', 20], ['internet', 15], ['telefon', 15], ['kart', 15], ['kredi', 15]];
+function setupSheet() {
+  const row = (k, day, label) => `<div class="setup-row" data-k="${k}"><span>${esc(label || KINDS[k].label)}</span>
+      <input class="s-amt" inputmode="decimal" autocomplete="off" placeholder="${esc(sym())} tutar" aria-label="${esc(label || KINDS[k].label)} tutarı">
+      <input class="s-day" type="number" min="1" max="31" placeholder="${day}" aria-label="Ödeme günü"></div>`;
+  openSheet(`<form class="form" id="setupForm" novalidate>
+    <div class="sheet-head"><div><h3>Hızlı kurulum</h3><p>Sadece bildiklerini doldur; gerisini sonra eklersin. Gün boşsa gri yazan gün kullanılır.</p></div>
+      <button type="button" class="icon-btn" data-close aria-label="Kapat">${ICON.close}</button></div>
+    <div class="setup-head"><span>Aylık gelirin</span><small>Tutar</small><small>Gün</small></div>
+    ${row('maas', 1)}
+    <div class="setup-head"><span>Düzenli ödemelerin</span><small>Tutar</small><small>Gün</small></div>
+    ${SETUP_KINDS.map(([k, d]) => row(k, d)).join('')}
+    <p class="muted small">Faturalar ve kart ekstresi her ay değişir; yazdığın tutar tahmin olarak kullanılır. Günü bu ay geçmiş olanlar bu ay için ödenmiş sayılır.</p>
+    <div class="sheet-actions">
+      <button type="button" class="btn ghost" id="s-skip">Şimdilik atla</button>
+      <button type="submit" class="btn primary" style="flex:1">Kaydet ve başla</button>
+    </div></form>`, el => {
+    $$('.s-amt', el).forEach(bindAmount);
+    $('#s-skip', el).addEventListener('click', () => { if (state.demo) state = emptyState(state.settings); commit('Hazırsın. İlk kaydını ekleyebilirsin.'); });
+    $('#setupForm', el).addEventListener('submit', e => {
+      e.preventDefault();
+      const cm = thisMonth(), todayD = new Date().getDate(), plans = [];
+      $$('.setup-row', el).forEach(r => {
+        const amount = parseAmount($('.s-amt', r).value);
+        if (!(amount > 0)) return;
+        const k = r.dataset.k, K = KINDS[k];
+        const day = Math.min(31, Math.max(1, Math.round(+$('.s-day', r).value || +$('.s-day', r).placeholder)));
+        plans.push({ id: uid(), name: K.label, kind: k, dir: K.dir || 'expense', category: K.cat, amount, variable: !!K.variable,
+          dueDay: day, freq: 1, start: cm, count: null, autopay: false, note: '', paidUntil: day < todayD ? cm : null, createdAt: Date.now() });
+      });
+      if (state.demo) state = emptyState(state.settings);
+      state.plans.push(...plans);
+      ui.tab = homeTab();
+      commit(plans.length ? `${plans.length} düzenli ödeme eklendi. Takvimin hazır!` : 'Hazırsın. İlk kaydını ekleyebilirsin.');
+    });
+  });
+}
+/* ---- başlarken kartı (ana sayfa) ---- */
+function startCardHtml() {
+  if (state.demo || state.settings.startDone) return '';
+  const hasInc = state.plans.some(p => p.dir === 'income') || state.transactions.some(t => t.type === 'income');
+  const hasPlan = state.plans.some(p => p.dir === 'expense');
+  const hasTx = state.transactions.some(t => t.type === 'expense');
+  if (hasInc && hasPlan && hasTx) return '';
+  const step = (done, title, act, extra = '') => `<li class="${done ? 'done' : ''}"><button type="button" ${done ? 'disabled' : `data-act="${act}" ${extra}`}>
+      <i aria-hidden="true">${done ? '✓' : ''}</i><span>${title}</span>${done ? '' : '<b aria-hidden="true">›</b>'}</button></li>`;
+  const n = [hasInc, hasPlan, hasTx].filter(Boolean).length;
+  return `<div class="card start-card"><div class="list-head"><h2>Başlarken</h2><span>${n}/3</span></div>
+    <ul class="start-steps">
+      ${step(hasInc, 'Gelirini ekle (maaş vb.)', 'setup')}
+      ${step(hasPlan, 'Düzenli ödemelerini ekle (kira, fatura, kredi)', 'setup')}
+      ${step(hasTx, 'İlk harcamanı gir', 'addType', 'data-type="expense"')}
+    </ul>
+    <button type="button" class="linkbtn" data-act="startDone">Bunu gizle</button></div>`;
+}
+
 /* ---- kayıt formu (yeni / düzenle) ---- */
 function txSheet(tx, draft) {
   const edit = !!tx;
@@ -1226,16 +1311,18 @@ function planSheet(p) {
     <label class="amount-field"><span class="cur">${esc(sym())}</span><input id="p-amount" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Tutar" value="${d.amount ? amountInputValue(+d.amount) : ''}"></label>
     <label class="check"><input type="checkbox" id="p-var" ${d.variable ? 'checked' : ''}><span>Tutar her ay değişiyor<small>Fatura ve kart ekstresi gibi. Girdiğin tutar tahmin olarak kullanılır; her ay gerçek tutarı öderken girersin.</small></span></label>
     <div class="row2">
-      <label class="field"><span>Son ödeme günü</span><input type="number" id="p-day" min="1" max="31" value="${d.dueDay}"><small>Ayın kaçında? (31 = ay sonu)</small></label>
-      <label class="field"><span>Sıklık</span><select id="p-freq">${Object.entries(FREQS).map(([k, v]) => `<option value="${k}" ${+k === +d.freq ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label class="field"><span>Ayın kaçında ödenir?</span><input type="number" id="p-day" min="1" max="31" value="${d.dueDay}"><small>31 = ay sonu</small></label>
+      <label class="field"><span>Kaç taksit kaldı?</span><input type="number" id="p-count" min="1" max="600" placeholder="Süresiz" value="${d.count || ''}"><small id="p-endtxt">Boş bırakırsan süresiz devam eder.</small></label>
     </div>
+    <details class="more-opts" ${edit && (+d.freq !== 1 || d.start !== cm || d.autopay) ? 'open' : ''}><summary>Daha fazla seçenek</summary>
     <div class="row2">
+      <label class="field"><span>Sıklık</span><select id="p-freq">${Object.entries(FREQS).map(([k, v]) => `<option value="${k}" ${+k === +d.freq ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       <label class="field"><span>İlk ödeme ayı</span><input type="month" id="p-start" value="${d.start}" placeholder="YYYY-AA"></label>
-      <label class="field"><span>Taksit / ödeme sayısı</span><input type="number" id="p-count" min="1" max="600" placeholder="Süresiz" value="${d.count || ''}"><small id="p-endtxt">Boş bırakırsan süresiz devam eder.</small></label>
     </div>
     <label class="field"><span>Kategori</span><select id="p-cat"></select></label>
     <label class="check" id="p-pastwrap"><input type="checkbox" id="p-past" ${d.paidUntil || !edit ? 'checked' : ''}><span>Bu aydan önceki dönemleri ödenmiş say<small>Devam eden bir krediyi sonradan ekliyorsan işaretle; geçmiş taksitler “gecikti” görünmez.</small></span></label>
     <label class="check"><input type="checkbox" id="p-auto" ${d.autopay ? 'checked' : ''}><span>Otomatik ödeme talimatı var<small>Hatırlatma amaçlı etiket.</small></span></label>
+    </details>
     <p class="err" id="p-err" hidden></p>
     <div class="sheet-actions">
       ${edit ? '<button type="button" class="btn ghost grow" id="p-del" style="color:var(--crit)">Planı sil</button>' : ''}
@@ -2224,6 +2311,8 @@ const actions = {
   tab: a => setTab(a.dataset.tab === 'home' ? homeTab() : a.dataset.tab),
   add: () => txSheet(),
   addType: a => txSheet(null, { type: a.dataset.type }),
+  setup: () => setupSheet(),
+  startDone: () => { state.settings.startDone = true; save(); render(); },
   quick: a => quickSheet(a.dataset.listen === '1'),
   newDebt: () => debtSheet(),
   editDebt: a => { const d = debtById(a.dataset.id); if (d) debtSheet(d); },
@@ -2290,7 +2379,7 @@ const actions = {
   },
   clearDemo: async () => {
     if (!(await ask('Örnek veriler temizlensin mi?', 'Tüm örnek kayıtlar ve planlar silinir; kendi verilerinle boş bir deftere başlarsın.', 'Temizle ve başla'))) return;
-    state = emptyState(state.settings); commit('Defter hazır. İlk kaydını ekleyebilirsin.');
+    state = emptyState(state.settings); save(); render(); setupSheet();
   },
   wipe: async () => {
     if (!(await ask('Tüm veriler silinsin mi?', `Bütün kayıtlar, ödeme planları ve kategoriler silinir${ui.user ? '; hesabın açık olduğu için tüm cihazlarından ve buluttan da silinir' : ''}. Bu işlem geri alınamaz.`, 'Hepsini sil'))) return;
@@ -2445,7 +2534,7 @@ async function boot() {
   const raw = await store.read();
   if (raw) { try { state = normalize(JSON.parse(raw)); } catch { state = null; } }
   const first = !state;
-  if (!state) { state = emptyState(); seedDemo(state); }
+  if (!state) state = emptyState();
   save();
   applyTheme();
   // Ana ekrana eski sürümde eklenen simge "#ozet" ile açılabilir; sade görünümde ana sayfadan başla
@@ -2453,6 +2542,7 @@ async function boot() {
   if (h0 === 'ozet' && state.settings.simple) h0 = 'ana';
   ui.tab = TABS.includes(h0) && !(h0 === 'ana' && !state.settings.simple) ? h0 : homeTab();
   render();
+  if (first) welcomeSheet();
   initAuth();
   if (!isNative) return;
   if (first && state.settings.notify) enableReminders().then(ok => ok && scheduleReminders()).catch(() => {});
