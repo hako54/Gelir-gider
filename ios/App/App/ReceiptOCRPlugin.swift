@@ -22,33 +22,50 @@ public class ReceiptOCRPlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("Fotoğraf okunamadı")
             return
         }
-        let request = VNRecognizeTextRequest { req, err in
-            if let err = err {
-                call.reject("Yazı tanınamadı: \(err.localizedDescription)")
-                return
-            }
-            let obs = (req.results as? [VNRecognizedTextObservation]) ?? []
-            let items: [[String: Any]] = obs.compactMap { o in
-                guard let top = o.topCandidates(1).first else { return nil }
-                let b = o.boundingBox
-                return ["text": top.string, "x": b.minX, "y": 1 - b.maxY, "w": b.width, "h": b.height]
-            }
-            call.resolve(["items": items])
-        }
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = true
-        if let supported = try? request.supportedRecognitionLanguages() {
-            let wanted = ["tr-TR", "en-US"].filter { supported.contains($0) }
-            if !wanted.isEmpty { request.recognitionLanguages = wanted }
-        }
-        let orientation = CGImagePropertyOrientation(image.imageOrientation)
+        let base = CGImagePropertyOrientation(image.imageOrientation)
         DispatchQueue.global(qos: .userInitiated).async {
+            // Fiş yan ya da ters çekilmiş olabilir: önce hızlı okumayla 4 yönü dene,
+            // en çok ve en güvenli yazıyı veren yönde ayrıntılı okuma yap.
+            var best = base, bestScore: Float = -1
+            for o in ReceiptOCRPlugin.turns(of: base) {
+                let obs = (try? ReceiptOCRPlugin.read(cg, o, level: .fast)) ?? []
+                let score = obs.reduce(Float(0)) { acc, ob in
+                    guard let t = ob.topCandidates(1).first else { return acc }
+                    return acc + t.confidence * Float(t.string.count)
+                }
+                if score > bestScore { bestScore = score; best = o }
+            }
             do {
-                try VNImageRequestHandler(cgImage: cg, orientation: orientation, options: [:]).perform([request])
+                let obs = try ReceiptOCRPlugin.read(cg, best, level: .accurate)
+                let items: [[String: Any]] = obs.compactMap { o in
+                    guard let top = o.topCandidates(1).first else { return nil }
+                    let b = o.boundingBox
+                    return ["text": top.string, "x": b.minX, "y": 1 - b.maxY, "w": b.width, "h": b.height]
+                }
+                call.resolve(["items": items])
             } catch {
                 call.reject("Yazı tanınamadı: \(error.localizedDescription)")
             }
         }
+    }
+
+    static func turns(of o: CGImagePropertyOrientation) -> [CGImagePropertyOrientation] {
+        // .up → .right → .down → .left (90° adımlarla)
+        let ring: [CGImagePropertyOrientation] = [.up, .right, .down, .left]
+        let i = ring.firstIndex(of: o) ?? 0
+        return (0..<4).map { ring[(i + $0) % 4] }
+    }
+
+    static func read(_ cg: CGImage, _ o: CGImagePropertyOrientation, level: VNRequestTextRecognitionLevel) throws -> [VNRecognizedTextObservation] {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = level
+        request.usesLanguageCorrection = level == .accurate
+        if let supported = try? request.supportedRecognitionLanguages() {
+            let wanted = ["tr-TR", "en-US"].filter { supported.contains($0) }
+            if !wanted.isEmpty { request.recognitionLanguages = wanted }
+        }
+        try VNImageRequestHandler(cgImage: cg, orientation: o, options: [:]).perform([request])
+        return request.results ?? []
     }
 }
 

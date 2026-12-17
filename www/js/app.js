@@ -1110,7 +1110,7 @@ function renderAyarlar() {
         ${ui.user ? '' : '<button type="button" class="btn" data-act="loadDemo">Örnek verileri yükle</button>'}
         <button type="button" class="btn danger" data-act="wipe">Tüm verileri sil</button>
       </div>
-      <p class="muted small" style="margin-top:16px">Moneta 1.2.2 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
+      <p class="muted small" style="margin-top:16px">Moneta 1.2.3 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
       <p class="muted small"><a href="https://hako54.github.io/Gelir-gider/gizlilik.html" target="_blank" rel="noopener">Gizlilik politikası</a> · <a href="https://hako54.github.io/Gelir-gider/destek.html" target="_blank" rel="noopener">Destek</a></p>
     </div>
   </div>`;
@@ -1845,7 +1845,14 @@ function parseReceipt(lines) {
     }
     if (amount != null) break;
   }
-  if (amount == null) { const all = lines.flatMap(receiptAmounts); if (all.length) amount = Math.max(...all); }
+  if (amount == null) {
+    // "TOPLAM" okunamadıysa: hem toplam hem ödeme satırında geçen (tekrarlanan) tutar, yoksa en büyüğü.
+    // Ara toplam ve indirim satırları hariç tutulur.
+    const all = lines.filter((l, i) => !/ara ?toplam|indirim|kdv/.test(A[i])).flatMap(receiptAmounts);
+    const cnt = {}; all.forEach(n => { cnt[n] = (cnt[n] || 0) + 1; });
+    const rep = all.filter(n => cnt[n] > 1);
+    if (rep.length) amount = Math.max(...rep); else if (all.length) amount = Math.max(...all);
+  }
   // 2) Tarih: gg.aa.yyyy / gg/aa/yyyy / gg-aa-yy (son ödeme tarihi tercih edilmez; işlem tarihi alınır)
   let date = null;
   for (let i = 0; i < lines.length && !date; i++) {
@@ -1859,10 +1866,10 @@ function parseReceipt(lines) {
     }
   }
   // 3) İşyeri: ilk anlamlı yazı satırı (tarih, saat, adres, fiş no, vergi bilgisi değil)
-  const merchant = lines.find((l, i) => /\p{L}{3,}/u.test(l) && !/tarih|saat|fis|fatura no|vergi|v\.?d\.?|vkn|tckn|adres|mah\.|cad\.|sok\.|no:|tel|www|e-?arsiv|kdv/.test(A[i]) && !receiptAmounts(l).length) || '';
+  const merchant = lines.find((l, i) => /\p{L}{3,}/u.test(l) && !/tarih|saat|fis|fatura|vergi|v\.?d\.?|vkn|tckn|ettn|mersis|musteri|kasiyer|personel|kopya|adres|mah\.|cad\.|sok\.|no:|tel|www|e-?arsiv|kdv|\d{4,}/.test(A[i]) && !receiptAmounts(l).length) || '';
   const all = ' ' + A.join(' ') + ' ';
   // ödeme şekli ve yasal satırlar kategori tahminini bozmasın (KREDİ KARTI, VERGİ DAİRESİ, e-Arşiv Fatura…)
-  const clean = all.replace(/kredi karti|banka karti|kart no|nakit|vergi dairesi|vergi no|\bv\.? ?d\b\.?|e-?arsiv fatura|e-?fatura|fatura no|\bkdv\b|topkdv|ara ?toplam/g, ' ');
+  const clean = (' ' + A.filter(l => !/musteri|kasiyer|vergi|vkn|tckn|ettn|mersis|adres|kart|odeme|toplam|kdv|indirim/.test(l)).join(' ') + ' ').replace(/kredi karti|banka karti|kart no|nakit|vergi dairesi|vergi no|\bv\.? ?d\b\.?|e-?arsiv fatura|e-?fatura|fatura no|\bkdv\b|topkdv|ara ?toplam/g, ' ');
   const category = guessCategory(clean, 'expense');
   // yalnız faturalarda açık ödemeyle eşleştir (market fişindeki "KREDI KARTI" satırı kart borcu sanılmasın)
   const occ = /fatura/.test(all) ? matchPlanOcc(all.replace(/kredi karti|banka karti/g, ' '), 'expense') : null;
@@ -1903,7 +1910,7 @@ const CAT_WORDS = [
   ['Kira', /\bkira/],
   ['Sağlık', /eczane|ilac|doktor|hastane|muayene|\bdis\b|disci|saglik|tahlil/],
   ['Eğitim', /okul|kurs|kitap|kirtasiye|egitim|dershane|universite/],
-  ['Giyim', /giyim|elbise|ayakkabi|pantolon|gomlek|\bmont\b|ceket|kazak|tisort|etek|canta/],
+  ['Giyim', /giyim|elbise|ayakkabi|pantolon|gomlek|\bmont\b|ceket|kazak|tisort|etek|canta|polar|sweat|boyner|lc ?waikiki|defacto|koton|\bzara\b|\bh ?& ?m\b|mango|beymen|ipekyol|colin'?s|\bltb\b|columbia|hilfiger|\bflo\b|\bnike\b|adidas|decathlon|mavi jeans/],
   ['Eğlence', /sinema|konser|tiyatro|tatil|\boyun|eglence|\bmac\b/],
   ['Abonelik', /netflix|spotify|youtube|disney|exxen|blutv|abonelik|amazon prime|icloud/],
   ['Sigorta', /sigorta|kasko/], ['Vergi', /vergi|\bmtv\b|ceza|\bharc/],
