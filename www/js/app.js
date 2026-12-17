@@ -139,8 +139,9 @@ const Prefs = plugin('Preferences'), Notif = plugin('LocalNotifications'), AppP 
 const FS = plugin('Filesystem'), ShareP = plugin('Share');
 // iOS ana ekran widget'ı için yerel köprü (ios/App/App/WidgetBridgePlugin.swift)
 const WidgetP = isNative && Cap.getPlatform && Cap.getPlatform() === 'ios' ? plugin('WidgetBridge') : null;
-// iOS'ta fiş/fatura yazıları cihaz üzerinde Apple Vision ile okunur (ios/App/App/ReceiptOCRPlugin.swift)
-const OcrP = isNative && Cap.getPlatform && Cap.getPlatform() === 'ios' ? plugin('ReceiptOCR') : null;
+// Fiş/fatura yazıları cihaz üzerinde okunur: iOS'ta Apple Vision (ios/App/App/ReceiptOCRPlugin.swift),
+// Android'de Google ML Kit (android/.../ReceiptOCRPlugin.java). Web'de Tesseract.js kullanılır.
+const OcrP = isNative ? plugin('ReceiptOCR') : null;
 if (isNative) document.documentElement.classList.add('native');
 
 /* ================= depolama ================= */
@@ -1110,7 +1111,7 @@ function renderAyarlar() {
         ${ui.user ? '' : '<button type="button" class="btn" data-act="loadDemo">Örnek verileri yükle</button>'}
         <button type="button" class="btn danger" data-act="wipe">Tüm verileri sil</button>
       </div>
-      <p class="muted small" style="margin-top:16px">Moneta 1.2.3 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
+      <p class="muted small" style="margin-top:16px">Moneta 1.2.4 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
       <p class="muted small"><a href="https://hako54.github.io/Gelir-gider/gizlilik.html" target="_blank" rel="noopener">Gizlilik politikası</a> · <a href="https://hako54.github.io/Gelir-gider/destek.html" target="_blank" rel="noopener">Destek</a></p>
     </div>
   </div>`;
@@ -1816,12 +1817,39 @@ async function readReceiptLines(file) {
   const canvas = await imageToCanvas(file);
   if (OcrP) {
     const image = canvas.toDataURL('image/jpeg', 0.88).split(',')[1];
-    const { items } = await OcrP.recognize({ image });
-    return groupLines(items || []);
+    try {
+      const { items } = await OcrP.recognize({ image });
+      return groupLines(items || []);
+    } catch (e) {
+      // eski uygulama sürümünde eklenti yoksa web yöntemine geç
+      if (!/not implemented|unimplemented|not available/i.test(e.message || '')) throw e;
+    }
   }
+  return tesseractLines(canvas);
+}
+function rotateCanvas(src, deg) {
+  const c = document.createElement('canvas'), side = deg % 180 !== 0;
+  c.width = side ? src.height : src.width; c.height = side ? src.width : src.height;
+  const g = c.getContext('2d');
+  g.translate(c.width / 2, c.height / 2); g.rotate(deg * Math.PI / 180);
+  g.drawImage(src, -src.width / 2, -src.height / 2);
+  return c;
+}
+// Fiş yan ya da ters çekilmiş olabilir: yatay fotoğrafta iki yan yön, dikeyde düz (gerekirse ters) denenir;
+// Tesseract'ın güven puanı en yüksek olan okuma alınır.
+async function tesseractLines(canvas) {
   const T = await loadTesseract();
-  const { data } = await T.recognize(canvas, 'tur+eng');
-  return String(data.text || '').split('\n');
+  const worker = await T.createWorker('tur+eng');
+  try {
+    const tries = canvas.width > canvas.height ? [90, 270] : [0, 180];
+    let best = null;
+    for (const deg of tries) {
+      const { data } = await worker.recognize(deg ? rotateCanvas(canvas, deg) : canvas);
+      if (!best || data.confidence > best.confidence) best = data;
+      if (deg === 0 && data.confidence >= 60) break;
+    }
+    return String(best.text || '').split('\n');
+  } finally { worker.terminate(); }
 }
 // Türkçe fiş/fatura tutarı: "1.234,56", "245,50", "*245,50", "245.50"
 const RC_AMT = /(?:^|[\s*₺:=])(\d{1,3}(?:[.\s]\d{3})*,\d{2}|\d+,\d{2}|\d{1,3}(?:,\d{3})*\.\d{2}|\d+\.\d{2})(?!\d)/g;
