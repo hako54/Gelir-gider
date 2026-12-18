@@ -1111,7 +1111,7 @@ function renderAyarlar() {
         ${ui.user ? '' : '<button type="button" class="btn" data-act="loadDemo">Örnek verileri yükle</button>'}
         <button type="button" class="btn danger" data-act="wipe">Tüm verileri sil</button>
       </div>
-      <p class="muted small" style="margin-top:16px">Moneta 1.2.4 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
+      <p class="muted small" style="margin-top:16px">Moneta 1.2.5 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
       <p class="muted small"><a href="https://hako54.github.io/Gelir-gider/gizlilik.html" target="_blank" rel="noopener">Gizlilik politikası</a> · <a href="https://hako54.github.io/Gelir-gider/destek.html" target="_blank" rel="noopener">Destek</a></p>
     </div>
   </div>`;
@@ -1133,7 +1133,7 @@ function ask(title, msg, ok = 'Sil', danger = true) {
   return new Promise(res => {
     let done = false;
     const fin = v => { if (!done) { done = true; res(v); } };
-    openSheet(`<div class="sheet-head"><h3>${esc(title)}</h3></div><p style="margin:0;color:var(--ink-2)">${msg}</p>
+    openSheet(`<div class="sheet-head"><h3>${esc(title)}</h3></div><div class="ask-msg">${msg}</div>
       <div class="sheet-actions"><button type="button" class="btn ghost" data-r="0">Vazgeç</button><button type="button" class="btn ${danger ? 'danger' : 'primary'}" data-r="1">${esc(ok)}</button></div>`,
     el => $$('[data-r]', el).forEach(b => b.addEventListener('click', () => { fin(b.dataset.r === '1'); closeSheet(); })));
     sheet.addEventListener('close', () => fin(false), { once: true });
@@ -1506,7 +1506,7 @@ function csvText() {
 function importData(text) {
   let data;
   try { data = JSON.parse(text); } catch { toast('Dosya okunamadı: geçerli bir JSON yedeği değil.'); return; }
-  if (data && data.kasaEkle) { mergeImport(data); return; }
+  if (data && (data.kasaEkle || data.update)) { mergeImport(data); return; }
   if (!data || !Array.isArray(data.transactions)) { toast('Bu dosya bir Moneta yedeği gibi görünmüyor.'); return; }
   ask('Yedek geri yüklensin mi?', `Yedekte ${data.transactions.length} kayıt ve ${(data.plans || []).length} ödeme planı var. Şu anki verilerin bununla değiştirilecek.`, 'Geri yükle', false).then(ok => {
     if (!ok) return;
@@ -1516,20 +1516,67 @@ function importData(text) {
   });
 }
 
-// "Ekle" paketi: kayıtları mevcut verilerin üstüne ekler; aynı paketi ikinci kez açmak çift kayıt oluşturmaz
+// "Ekle" paketi: kayıtları mevcut verilerin üstüne ekler; aynı paketi ikinci kez açmak çift kayıt oluşturmaz.
+// "update" bölümü var olan ödeme planı ve borçları günceller (ör. banka yapılandırması):
+//   update: { plans: [{ id, match: "akbank kart", set: { amount, count, start, ... } }], debts: [...] }
+// Kayıt önce id ile, bulunamazsa adında "match" geçen tek kayıtla eşleştirilir. Yalnızca "set" içindeki alanlar değişir.
+const UPD_FIELDS = {
+  plans: { name: 'Ad', amount: 'Tutar', dueDay: 'Ödeme günü', count: 'Taksit sayısı', start: 'İlk ödeme ayı', freq: 'Sıklık', category: 'Kategori', note: 'Not', variable: 'Değişken tutar', autopay: 'Otomatik ödeme', paidUntil: 'Ödendiği son ay' },
+  debts: { person: 'Kişi', amount: 'Tutar', date: 'Tarih', due: 'Vade', note: 'Not' },
+};
+function updVal(list, k, v) {
+  if (v == null || v === '') return '—';
+  if (k === 'amount') return money(+v);
+  if ((k === 'start' || k === 'paidUntil') && /^\d{4}-\d{2}$/.test(v)) return monthLabel(v);
+  if ((k === 'date' || k === 'due') && /^\d{4}-\d{2}-\d{2}$/.test(v)) return dateShort(v) + ' ' + v.slice(0, 4);
+  if (typeof v === 'boolean') return v ? 'evet' : 'hayır';
+  if (k === 'freq') return FREQS[v] || String(v);
+  return String(v);
+}
+function planUpdates(data) {
+  const out = [], missing = [];
+  for (const list of ['plans', 'debts']) {
+    const label = list === 'plans' ? 'name' : 'person';
+    for (const u of (Array.isArray(data.update?.[list]) ? data.update[list] : [])) {
+      if (!u || !u.set || typeof u.set !== 'object') continue;
+      let cur = u.id && state[list].find(x => x.id === u.id);
+      if (!cur && u.match) {
+        const hits = state[list].filter(x => asc(x[label] || '').includes(asc(u.match)));
+        if (hits.length === 1) cur = hits[0];
+      }
+      if (!cur) { missing.push(u.match || u.id); continue; }
+      const changes = Object.entries(u.set).filter(([k, v]) => UPD_FIELDS[list][k] && String(cur[k] ?? '') !== String(v ?? ''));
+      if (changes.length) out.push({ list, cur, changes, title: cur[label] });
+    }
+  }
+  return { out, missing };
+}
 function mergeImport(data) {
   const pick = (arr, list) => (Array.isArray(arr) ? arr : []).filter(x => x && x.id && !state[list].some(y => y.id === x.id));
   const pl = normalize({ plans: pick(data.plans, 'plans') }).plans;
   const db = normalize({ debts: pick(data.debts, 'debts') }).debts;
   const tx = normalize({ transactions: pick(data.transactions, 'transactions') }).transactions;
   const rm = normalize({ reminders: pick(data.reminders, 'reminders') }).reminders;
+  const { out: upd, missing } = planUpdates(data);
   const bits = [pl.length && `${pl.length} ödeme planı`, db.length && `${db.length} borç`, tx.length && `${tx.length} kayıt`, rm.length && `${rm.length} hatırlatıcı`].filter(Boolean);
-  if (!bits.length) { toast('Bu listedeki her şey zaten defterinde var.'); return; }
-  ask('Listedekiler eklensin mi?', `${esc(data.title || 'Liste')}: ${bits.join(', ')} eklenecek. Mevcut kayıtların silinmez.${state.demo ? ' Örnek veriler temizlenecek.' : ''}`, 'Ekle', false).then(ok => {
+  const miss = missing.length ? `Bulunamadı: ${missing.map(esc).join(', ')}. Adı farklı olabilir; elle düzenleyebilirsin.` : '';
+  if (!bits.length && !upd.length) { toast(miss || 'Bu listedeki her şey zaten defterinde var ve güncel.'); return; }
+  const updHtml = upd.map(u => `<div class="upd"><b>${esc(u.title)}</b><ul>${u.changes.map(([k, v]) =>
+    `<li>${UPD_FIELDS[u.list][k]}: <s>${esc(updVal(u.list, k, u.cur[k]))}</s> → <b>${esc(updVal(u.list, k, v))}</b></li>`).join('')}</ul></div>`).join('');
+  const head = upd.length && !bits.length ? 'Güncellensin mi?' : upd.length ? 'Eklensin ve güncellensin mi?' : 'Listedekiler eklensin mi?';
+  const body = `${esc(data.title || 'Liste')}${bits.length ? `: ${bits.join(', ')} eklenecek.` : ''}${updHtml}${miss ? `<p class="muted small">${miss}</p>` : ''} Diğer kayıtların değişmez.${state.demo ? ' Örnek veriler temizlenecek.' : ''}`;
+  ask(head, body, upd.length && !bits.length ? 'Güncelle' : 'Onayla', false).then(ok => {
     if (!ok) return;
     if (state.demo) state = emptyState(state.settings);
     state.plans.push(...pl); state.debts.push(...db); state.transactions.push(...tx); state.reminders.push(...rm);
-    commit(`${bits.join(', ')} eklendi`);
+    for (const u of upd) {
+      const merged = { ...u.cur };
+      for (const [k, v] of u.changes) merged[k] = ['amount', 'dueDay', 'count', 'freq'].includes(k) && v != null && v !== '' ? +v : v;
+      const clean = normalize({ [u.list]: [merged] })[u.list][0];
+      if (clean) Object.assign(u.cur, clean);
+    }
+    const done = [bits.length && `${bits.join(', ')} eklendi`, upd.length && `${upd.length} kayıt güncellendi`].filter(Boolean).join(', ');
+    commit(done);
   });
 }
 

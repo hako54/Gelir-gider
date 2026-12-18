@@ -547,3 +547,10 @@ html.simple[data-tab="ana"] .fab { display: none; }
 .more-opts summary { cursor: pointer; padding: 8px 0; color: var(--accent); font-weight: 600; font-size: 14px; }
 .more-opts[open] { padding-bottom: 12px; }
 .more-opts[open] > * + * { margin-top: 12px; }
+
+/* onay penceresi metni ve güncelleme farkları */
+.ask-msg { margin: 0; color: var(--ink-2); }
+.ask-msg .upd { margin: 10px 0; padding: 10px 12px; border-radius: 12px; background: var(--surface-2, rgba(30,90,180,.06)); color: var(--ink); }
+.ask-msg .upd ul { margin: 6px 0 0; padding-left: 18px; }
+.ask-msg .upd li { margin: 2px 0; font-size: 14px; }
+.ask-msg .upd s { color: var(--ink-3); }
