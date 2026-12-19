@@ -528,6 +528,13 @@ html.simple[data-tab="ana"] .fab { display: none; }
 .welcome-points b { display: block; font-size: 14px; }
 .welcome-points span { color: var(--ink-2); font-size: 13px; }
 .welcome .btn.block + .btn.block { margin-top: 8px; }
+.welcome-sync { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 16px; text-align: left; }
+.welcome-sync > div { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.welcome-sync > div:first-child { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.welcome-sync b { display: block; font-size: 14px; margin-bottom: 2px; }
+.welcome-sync span { color: var(--ink-2); font-size: 13px; line-height: 1.35; }
+.welcome .w-demo { display: block; margin: 12px auto 0; }
+@media (max-width: 420px) { .welcome-sync { grid-template-columns: 1fr; } }
 .setup-head, .setup-row { display: grid; grid-template-columns: 1fr 120px 64px; gap: 8px; align-items: center; }
 .setup-head { margin: 14px 0 4px; }
 .setup-head span { font-weight: 700; font-size: 14px; }

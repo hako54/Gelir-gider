@@ -1118,7 +1118,7 @@ function renderAyarlar() {
         ${ui.user ? '' : '<button type="button" class="btn" data-act="loadDemo">Örnek verileri yükle</button>'}
         <button type="button" class="btn danger" data-act="wipe">Tüm verileri sil</button>
       </div>
-      <p class="muted small" style="margin-top:16px">Moneta 1.4.0 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
+      <p class="muted small" style="margin-top:16px">Moneta 1.4.1 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
       <p class="muted small"><a href="https://hako54.github.io/Gelir-gider/gizlilik.html" target="_blank" rel="noopener">Gizlilik politikası</a> · <a href="https://hako54.github.io/Gelir-gider/destek.html" target="_blank" rel="noopener">Destek</a></p>
     </div>
   </div>`;
@@ -1169,15 +1169,22 @@ function welcomeSheet() {
     <ul class="welcome-points">
       <li><b>1 dakikada kurulum</b><span>Maaşını ve düzenli ödemelerini gir, gerisi kendiliğinden listelenir.</span></li>
       <li><b>Hızlı kayıt</b><span>“Gider ekle”ye dokun ya da söyle: “markete 450 lira harcadım”.</span></li>
-      <li><b>Gizli kalır</b><span>Veriler cihazında. Göz simgesiyle tutarları yıldızla.</span></li>
+      <li><b>Gizli kalır</b><span>Kayıtlarını yalnızca sen görürsün. Göz simgesiyle tutarları yıldızla.</span></li>
     </ul>
-    <button type="button" class="btn primary block" id="w-start">Kendi bilgilerimle başla</button>
-    <button type="button" class="btn ghost block" id="w-demo">Önce örneklerle gez</button>
-    ${SB ? '<button type="button" class="btn ghost block" id="w-signin">Zaten hesabım var, giriş yap</button>' : ''}
+    ${SB ? `<div class="welcome-sync">
+      <div><b>Hesap açarsan</b><span>Kayıtların telefon, tablet ve bilgisayarında aynı olur; her yerden ulaşırsın. Cihazın kaybolsa da kayıtların kaybolmaz.</span></div>
+      <div><b>Hesapsız devam edersen</b><span>Kayıtların yalnızca bu cihazda durur. Başka cihazdan göremezsin.</span></div>
+    </div>
+    <button type="button" class="btn primary block" id="w-signup">Hesap oluştur</button>
+    <button type="button" class="btn block" id="w-start">Hesapsız devam et</button>
+    <button type="button" class="btn ghost block" id="w-signin">Zaten hesabım var, giriş yap</button>
+    <button type="button" class="linkbtn w-demo" id="w-demo">Önce örneklerle gez</button>` : `<button type="button" class="btn primary block" id="w-start">Kendi bilgilerimle başla</button>
+    <button type="button" class="btn ghost block" id="w-demo">Önce örneklerle gez</button>`}
     <div class="lang-row" role="group" aria-label="Dil" data-noi18n>${Object.entries(I18N.langs).map(([k, v]) => `<button type="button" class="chip${k === I18N.lang ? ' on' : ''}" data-lang="${k}" aria-pressed="${k === I18N.lang}">${v}</button>`).join('')}</div>
   </div>`, el => {
     $$('[data-lang]', el).forEach(b => b.addEventListener('click', () => I18N.setLang(b.dataset.lang)));
     $('#w-signin', el)?.addEventListener('click', () => authSheet('in'));
+    $('#w-signup', el)?.addEventListener('click', () => authSheet('up'));
     $('#w-start', el).addEventListener('click', () => setupSheet());
     $('#w-demo', el).addEventListener('click', () => { state = emptyState(state.settings); seedDemo(state); commit('Örnek veriler yüklendi. Hazır olunca üstteki düğmeyle temizleyebilirsin.'); });
   });
