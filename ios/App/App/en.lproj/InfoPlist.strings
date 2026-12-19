@@ -1,0 +1,7 @@
+/* İngilizce izin pencereleri (cihaz dili Türkçe dışındaysa kullanılır) */
+"CFBundleDisplayName" = "Moneta";
+"NSFaceIDUsageDescription" = "Used so you can open Moneta with Face ID instead of typing your password.";
+"NSCameraUsageDescription" = "Used to take photos of receipts and bills so the amount can be read automatically.";
+"NSPhotoLibraryUsageDescription" = "Used to add entries from receipt and bill photos in your library.";
+"NSMicrophoneUsageDescription" = "Used so you can add income, expenses, debts and reminders by voice.";
+"NSSpeechRecognitionUsageDescription" = "Used to turn what you say into text and fill in the entry form.";

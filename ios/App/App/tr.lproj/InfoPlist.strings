@@ -1,0 +1,7 @@
+/* Türkçe izin pencereleri */
+"CFBundleDisplayName" = "Moneta";
+"NSFaceIDUsageDescription" = "Moneta'yı şifre yazmadan Face ID ile açabilmen için kullanılır.";
+"NSCameraUsageDescription" = "Fiş ve faturaların fotoğrafını çekip tutarı otomatik okuyabilmen için kamera kullanılır.";
+"NSPhotoLibraryUsageDescription" = "Galerideki fiş ve fatura fotoğraflarından kayıt ekleyebilmen için fotoğraflarına erişilir.";
+"NSMicrophoneUsageDescription" = "Gelir, gider, borç ve hatırlatıcıları sesle ekleyebilmen için mikrofon kullanılır.";
+"NSSpeechRecognitionUsageDescription" = "Söylediklerini yazıya çevirip kayıt formunu doldurmak için ses tanıma kullanılır.";
