@@ -79,6 +79,59 @@ function money(n, opts = {}) {
   return s;
 }
 const trNum = (n, d) => n.toLocaleString(LOC, { maximumFractionDigits: d });
+/* ---- döviz: kayıt başka para biriminde girilebilir; toplamlara o günün kuruyla ana para biriminde girer ---- */
+const baseCur = () => state.settings.currency || 'TRY';
+function fmtCur(n, cur, dec) {
+  const d = dec ?? (Math.round(Math.abs(n) * 100) % 100 ? 2 : 0);
+  try { return new Intl.NumberFormat(LOC, { style: 'currency', currency: cur, currencyDisplay: 'narrowSymbol', minimumFractionDigits: d, maximumFractionDigits: d }).format(n); }
+  catch { return (SYMBOL[cur] || cur + ' ') + trNum(n, 2); }
+}
+const fmtRate = r => trNum(r, r >= 10 ? 2 : 4);
+// Kurlar: Avrupa Merkez Bankası (frankfurter), yedek olarak open.er-api. Tarih bazında önbelleğe alınır.
+const FX_KEY = 'moneta.fx';
+let fxCache = null;
+function fxStore() { if (!fxCache) { try { fxCache = JSON.parse(localStorage.getItem(FX_KEY) || '{}'); } catch { fxCache = {}; } } return fxCache; }
+function fxSave() { try { const c = fxStore(), ks = Object.keys(c); if (ks.length > 400) ks.slice(0, ks.length - 400).forEach(k => delete c[k]); localStorage.setItem(FX_KEY, JSON.stringify(c)); } catch { /* yoksay */ } }
+async function fxJson(url) {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 7000);
+  try { const r = await fetch(url, { signal: ctl.signal }); if (!r.ok) throw new Error('http ' + r.status); return await r.json(); }
+  finally { clearTimeout(t); }
+}
+// → { rate, date (kurun ait olduğu gün), src: 'live' | 'cache' | 'old' } ya da null
+async function fxRate(from, to, date) {
+  if (from === to) return { rate: 1, date, src: 'live' };
+  const c = fxStore(), key = `${from}${to}|${date}`;
+  if (c[key]) return { ...c[key], src: 'cache' };
+  const day = date >= today() ? 'latest' : date;
+  const tries = [
+    async () => { const j = await fxJson(`https://api.frankfurter.dev/v1/${day}?base=${from}&symbols=${to}`); return { rate: +j.rates[to], date: j.date }; },
+    async () => { const j = await fxJson(`https://api.frankfurter.app/${day}?from=${from}&to=${to}`); return { rate: +j.rates[to], date: j.date }; },
+    async () => { if (day !== 'latest') throw new Error('only latest'); const j = await fxJson(`https://open.er-api.com/v6/latest/${from}`); return { rate: +j.rates[to], date: today() }; },
+  ];
+  for (const f of tries) {
+    try { const r = await f(); if (r.rate > 0) { c[key] = { rate: r.rate, date: r.date || date }; fxSave(); return { ...c[key], src: 'live' }; } } catch { /* sıradaki kaynak */ }
+  }
+  // İnternet yoksa bu para birimi için bilinen en yakın kur
+  const near = Object.entries(c).filter(([k]) => k.startsWith(`${from}${to}|`)).sort((a, b) => Math.abs(Date.parse(a[0].slice(7)) - Date.parse(date)) - Math.abs(Date.parse(b[0].slice(7)) - Date.parse(date)))[0];
+  return near ? { ...near[1], src: 'old' } : null;
+}
+// Söylenen/yazılan metinde para birimi: "$50", "50 dolar", "20 euro", "10 sterlin", "£10", "30 pounds"
+const FX_WORDS = [
+  ['USD', /(?<!\p{L})(?:dolar\p{L}*|dollars?|bucks|usd)(?!\p{L})/iu], ['EUR', /(?<!\p{L})(?:euro\p{L}*|avro\p{L}*|eur)(?!\p{L})/iu],
+  ['GBP', /(?<!\p{L})(?:(?:ingiliz\s+|i̇ngiliz\s+)?sterlin\p{L}*|pounds?|gbp)(?!\p{L})/iu], ['TRY', /(?<!\p{L})(?:lira\p{L}*|tl|try)(?!\p{L})/iu],
+];
+const FX_SYM = { $: 'USD', '€': 'EUR', '£': 'GBP', '₺': 'TRY' };
+function detectCur(text) {
+  let t = String(text || ''), cur = null;
+  const m = t.match(/([$€£₺])\s*(\d[\d.,]*)/) || t.match(/(\d[\d.,]*)\s*([$€£₺])/);
+  if (m) {
+    const sy = /[$€£₺]/.test(m[1]) ? m[1] : m[2], num = sy === m[1] ? m[2] : m[1];
+    cur = FX_SYM[sy]; t = t.replace(m[0], `${num} lira`);
+  } else {
+    for (const [c, re] of FX_WORDS) { if (re.test(t)) { if (c === 'TRY' && cur) continue; cur = cur || c; t = t.replace(re, 'lira'); if (c !== 'TRY') break; } }
+  }
+  return { cur, text: t };
+}
 function compact(n, inc) {
   if (masked(inc)) return MASK();
   const a = Math.abs(n), sg = n < 0 ? '−' : '', sym = SYMBOL[state.settings.currency] || '';
@@ -935,7 +988,8 @@ function swipeRow(kind, id, inner) {
     <div class="row sw-front">${inner}</div></li>`;
 }
 function txRow(t, when) {
-  const sub = maskTxt(t.note || (t.type === 'income' ? 'Gelir' : 'Gider'), t.type === 'income') + (t.planId ? ' · düzenli ödeme' : '');
+  const fx = t.cur && t.orig ? (masked(t.type === 'income') ? ' · ' + (SYMBOL[t.cur] || t.cur) + '****' : ` · ${fmtCur(t.orig, t.cur)} (1 ${SYMBOL[t.cur] || t.cur} = ${sym()}${fmtRate(t.rate)})`) : '';
+  const sub = maskTxt(t.note || (t.type === 'income' ? 'Gelir' : 'Gider'), t.type === 'income') + fx + (t.planId ? ' · düzenli ödeme' : '');
   return swipeRow('tx', t.id, `<button type="button" class="row-main" data-act="editTx" data-id="${t.id}">
       <span class="mono ${t.type === 'income' ? 'income' : 'exp'}">${esc(initials(t.category))}</span>
       <span class="row-text"><b>${esc(t.category)}</b><small>${esc(when ? when + ' · ' + sub : sub)}</small></span>
@@ -1120,7 +1174,7 @@ function renderAyarlar() {
         ${ui.user ? '' : '<button type="button" class="btn" data-act="loadDemo">Örnek verileri yükle</button>'}
         <button type="button" class="btn danger" data-act="wipe">Tüm verileri sil</button>
       </div>
-      <p class="muted small" style="margin-top:16px">Moneta 1.6.0 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
+      <p class="muted small" style="margin-top:16px">Moneta 1.7.0 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
       <p class="muted small"><a href="https://hako54.github.io/Gelir-gider/gizlilik.html" target="_blank" rel="noopener">Gizlilik politikası</a> · <a href="https://hako54.github.io/Gelir-gider/destek.html" target="_blank" rel="noopener">Destek</a></p>
     </div>
   </div>`;
@@ -1257,6 +1311,8 @@ function txSheet(tx, draft) {
   let cat = dv.category || null;
   const dOcc = !edit && draft?.occKey ? occByKey(draft.occKey) : null;
   const plan = tx?.planId ? planById(tx.planId) : null;
+  const cur0 = tx?.cur || draft?.cur || baseCur();
+  const amt0 = tx?.cur ? tx.orig : dv.amount;
   openSheet(`<form class="form" id="txForm" novalidate>
     <div class="sheet-head"><div><h3>${edit ? 'Kaydı düzenle' : 'Yeni kayıt'}</h3><p>${edit ? '' : 'Enter ile kaydet'}</p></div>
       <div style="display:flex;gap:8px">${edit ? '' : `<button type="button" class="icon-btn" data-act="quick" data-listen="1" aria-label="Sesle ya da yazarak ekle" title="Sesle ekle">${ICON.mic.replace('width="22" height="22"', 'width="17" height="17"')}</button>`}
@@ -1266,7 +1322,11 @@ function txSheet(tx, draft) {
     <div class="seg wide" id="f-type">
       <button type="button" data-v="expense"><i class="dot exp"></i>Gider</button>
       <button type="button" data-v="income"><i class="dot inc"></i>Gelir</button></div>
-    <label class="amount-field"><span class="cur">${esc(sym())}</span><input id="f-amount" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Tutar" value="${dv.amount ? amountInputValue(+dv.amount) : ''}"></label>
+    <label class="amount-field"><select id="f-cur" class="cur-sel" aria-label="Para birimi" data-noi18n>${Object.keys(CURRENCIES).map(k => `<option value="${k}" ${k === cur0 ? 'selected' : ''}>${SYMBOL[k]} ${k}</option>`).join('')}</select><input id="f-amount" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Tutar" value="${amt0 ? amountInputValue(+amt0) : ''}"></label>
+    <div class="fx-box" id="f-fx" hidden>
+      <label class="fx-rate"><span id="f-fx-l"></span><input id="f-rate" inputmode="decimal" autocomplete="off" aria-label="Kur" value="${tx?.rate ? fmtRate(tx.rate) : ''}"><span>${esc(sym())}</span></label>
+      <div class="fx-info"><b id="f-fx-sum"></b><small id="f-fx-src"></small></div>
+    </div>
     <div class="field"><span>Kategori</span><div class="chips" id="f-cats"></div></div>
     <div class="row2">
       <label class="field"><span>Tarih</span><input type="date" id="f-date" value="${dv.date || today()}" required></label>
@@ -1282,6 +1342,34 @@ function txSheet(tx, draft) {
     </div></form>`, el => {
     const amt = $('#f-amount', el);
     bindAmount(amt);
+    // döviz: kur seçilen tarihe göre otomatik gelir, elle de değiştirilebilir
+    const curSel = $('#f-cur', el), rateIn = $('#f-rate', el), fxBox = $('#f-fx', el);
+    let rateManual = !!tx?.rate, fxReq = 0;
+    const fxPaint = () => {
+      const c = curSel.value, foreign = c !== baseCur();
+      fxBox.hidden = !foreign;
+      if (!foreign) return;
+      $('#f-fx-l', el).textContent = `1 ${SYMBOL[c]} =`;
+      const a = parseAmount(amt.value), r = parseAmount(rateIn.value);
+      $('#f-fx-sum', el).textContent = a > 0 && r > 0 ? `≈ ${money(Math.round(a * r * 100) / 100, { inc: type === 'income' })}` : '';
+    };
+    const fxLoad = async () => {
+      const c = curSel.value; fxPaint();
+      if (c === baseCur() || rateManual) return;
+      const my = ++fxReq, src = $('#f-fx-src', el), d = $('#f-date', el).value || today();
+      src.textContent = I18N.t('Kur alınıyor…');
+      const r = await fxRate(c, baseCur(), d);
+      if (my !== fxReq || rateManual) return;
+      if (!r) { src.textContent = I18N.t('Kur alınamadı; elle yaz.'); return; }
+      rateIn.value = fmtRate(r.rate);
+      src.textContent = (r.src === 'old' ? I18N.t('İnternet yok; bilinen son kur:') + ' ' : '') + `${dateShort(r.date)} ${I18N.t('kuru')} · ${I18N.t('Avrupa Merkez Bankası')}`;
+      fxPaint();
+    };
+    curSel.addEventListener('change', () => { rateManual = false; fxLoad(); });
+    $('#f-date', el).addEventListener('change', () => { rateManual = false; fxLoad(); });
+    rateIn.addEventListener('input', () => { rateManual = true; $('#f-fx-src', el).textContent = I18N.t('Elle girilen kur'); fxPaint(); });
+    amt.addEventListener('input', fxPaint);
+    if (tx?.rate) { $('#f-fx-src', el).textContent = I18N.t('Kayıttaki kur'); fxPaint(); } else fxLoad();
     const drawType = () => $$('#f-type button', el).forEach(b => b.classList.toggle('on', b.dataset.v === type));
     const drawCats = () => {
       const cats = state.categories[type].slice();
@@ -1290,7 +1378,7 @@ function txSheet(tx, draft) {
       $('#f-cats', el).innerHTML = cats.map(c => `<button type="button" class="chip ${c === cat ? 'on' : ''}" data-c="${esc(c)}">${esc(c)}</button>`).join('');
     };
     drawType(); drawCats();
-    $('#f-type', el).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; type = b.dataset.v; drawType(); drawCats(); });
+    $('#f-type', el).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; type = b.dataset.v; drawType(); drawCats(); fxPaint(); });
     $('#f-cats', el).addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b) return; cat = b.dataset.c; drawCats(); });
     if (!draft) setTimeout(() => amt.focus(), 50);
     if (edit) $('#f-del', el).addEventListener('click', async () => {
@@ -1300,19 +1388,24 @@ function txSheet(tx, draft) {
     });
     $('#txForm', el).addEventListener('submit', e => {
       e.preventDefault();
-      const amount = parseAmount(amt.value);
+      const orig = parseAmount(amt.value), cur = curSel.value, foreign = cur !== baseCur();
+      const rate = foreign ? parseAmount(rateIn.value) : 1;
       const date = $('#f-date', el).value;
       const err = $('#f-err', el);
-      if (!(amount > 0)) { err.textContent = 'Tutarı gir (ör. 1.250 ya da 1250,50).'; err.hidden = false; amt.focus(); return; }
+      if (!(orig > 0)) { err.textContent = 'Tutarı gir (ör. 1.250 ya da 1250,50).'; err.hidden = false; amt.focus(); return; }
+      if (foreign && !(rate > 0)) { err.textContent = 'Kuru gir.'; err.hidden = false; rateIn.focus(); return; }
+      const amount = Math.round(orig * rate * 100) / 100;
+      const fx = foreign ? { cur, orig, rate } : null;
+      const setFx = o => { if (fx) Object.assign(o, fx); else { delete o.cur; delete o.orig; delete o.rate; } return o; };
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { err.textContent = 'Geçerli bir tarih seç.'; err.hidden = false; return; }
       const note = $('#f-note', el).value.trim();
       if (edit) {
-        Object.assign(tx, { type, amount, category: cat, date, note });
+        setFx(Object.assign(tx, { type, amount, category: cat, date, note }));
         commit('Kayıt güncellendi');
         return;
       }
       if (dOcc && $('#f-occ', el)?.checked) { markPaid(dOcc, amount, date, note); return; }
-      const t = { id: uid(), type, amount, category: cat, date, note, createdAt: Date.now() };
+      const t = setFx({ id: uid(), type, amount, category: cat, date, note, createdAt: Date.now() });
       if ($('#f-rec', el).checked) {
         const kind = Object.entries(KINDS).find(([, k]) => k.cat === cat && (k.dir || 'expense') === type)?.[0] || (type === 'income' ? 'gelir' : 'diger');
         const p = { id: uid(), name: note || cat, kind, dir: type, category: cat, amount, variable: false, dueDay: +date.slice(8), freq: 1, start: date.slice(0, 7), count: null, autopay: false, note: '', paidUntil: null, createdAt: Date.now() };
@@ -2147,6 +2240,16 @@ function matchPlanOcc(s, type) {
 const capFirst = s => { s = String(s).trim(); return s.charAt(0).toLocaleUpperCase('tr-TR') + s.slice(1); };
 
 function parseCommand(text) {
+  const fx = detectCur(text);
+  const r = parseCommandLang(fx.text);
+  if (r) {
+    if (r.heard != null) r.heard = String(text || '').trim().replace(/\s+/g, ' ');
+    if (r.note) r.note = String(text || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+    if (r.kind === 'tx' && fx.cur && fx.cur !== baseCur()) r.cur = fx.cur;
+  }
+  return r;
+}
+function parseCommandLang(text) {
   if (I18N.lang === 'tr') return parseCommandTr(text);
   // Diğer dillerde komut önce Türkçe anahtar kelimelere çevrilir; ekranda söylenen özgün metin gösterilir
   const orig = String(text || '').trim().replace(/\s+/g, ' '), conv = I18N.cmdToTr(orig);
