@@ -1118,7 +1118,7 @@ function renderAyarlar() {
         ${ui.user ? '' : '<button type="button" class="btn" data-act="loadDemo">Örnek verileri yükle</button>'}
         <button type="button" class="btn danger" data-act="wipe">Tüm verileri sil</button>
       </div>
-      <p class="muted small" style="margin-top:16px">Moneta 1.4.1 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
+      <p class="muted small" style="margin-top:16px">Moneta 1.5.0 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
       <p class="muted small"><a href="https://hako54.github.io/Gelir-gider/gizlilik.html" target="_blank" rel="noopener">Gizlilik politikası</a> · <a href="https://hako54.github.io/Gelir-gider/destek.html" target="_blank" rel="noopener">Destek</a></p>
     </div>
   </div>`;
@@ -1127,6 +1127,7 @@ function renderAyarlar() {
 /* ================= pencereler ================= */
 const sheet = $('#sheet');
 function openSheet(html, onMount) {
+  if (ui.locked) return;
   sheet.innerHTML = `<div class="sheet-inner">${html}</div>`;
   if (!sheet.open) { try { sheet.showModal(); } catch { sheet.setAttribute('open', ''); } }
   onMount && onMount(sheet);
@@ -1161,6 +1162,7 @@ function bindAmount(input) {
 const sym = () => SYMBOL[state.settings.currency] || '';
 
 /* ---- ilk açılış: karşılama ve hızlı kurulum ---- */
+const hasOwnData = () => !state.demo && (state.transactions.length + state.plans.length + state.debts.length + state.reminders.length) > 0;
 function welcomeSheet() {
   openSheet(`<div class="welcome">
     <div class="welcome-logo" aria-hidden="true"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M9 21.5h14M10.5 18V12M16 18V9M21.5 18v-4" stroke="#fff" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg></div>
@@ -1185,8 +1187,8 @@ function welcomeSheet() {
     $$('[data-lang]', el).forEach(b => b.addEventListener('click', () => I18N.setLang(b.dataset.lang)));
     $('#w-signin', el)?.addEventListener('click', () => authSheet('in'));
     $('#w-signup', el)?.addEventListener('click', () => authSheet('up'));
-    $('#w-start', el).addEventListener('click', () => setupSheet());
-    $('#w-demo', el).addEventListener('click', () => { state = emptyState(state.settings); seedDemo(state); commit('Örnek veriler yüklendi. Hazır olunca üstteki düğmeyle temizleyebilirsin.'); });
+    $('#w-start', el).addEventListener('click', () => (hasOwnData() ? closeSheet() : setupSheet()));
+    $('#w-demo', el).addEventListener('click', () => { if (state.demo) return closeSheet(); state = emptyState(state.settings); seedDemo(state); commit('Örnek veriler yüklendi. Hazır olunca üstteki düğmeyle temizleyebilirsin.'); });
   });
 }
 const SETUP_KINDS = [['kira', 1], ['aidat', 5], ['elektrik', 20], ['su', 20], ['dogalgaz', 20], ['internet', 15], ['telefon', 15], ['kart', 15], ['kredi', 15]];
@@ -2351,6 +2353,17 @@ function paintSync() {
   const el = $('#syncLine'); if (el) el.textContent = syncText();
   const b = $('.sync-badge');
   if (b) { b.hidden = !ui.user; b.dataset.state = ui.sync || 'ok'; b.title = syncText(); }
+  paintUser();
+}
+const displayName = () => ui.name || (ui.user || '').split('@')[0];
+function paintUser() {
+  const c = $('#userChip'); if (!c) return;
+  c.hidden = !ui.user;
+  if (!ui.user) return;
+  const n = displayName();
+  $('.uc-name', c).textContent = n;
+  $('.uc-av', c).textContent = n.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toLocaleUpperCase(LOC);
+  c.title = ui.user;
 }
 
 // Oturum değişiklikleri
@@ -2366,6 +2379,9 @@ function startAccount(u) {
 function onAuth(ev, session) {
   const u = session?.user || null;
   ui.user = u ? (u.email || 'Hesap') : null;
+  ui.name = u ? String(u.user_metadata?.name || '').trim() : '';
+  if (u?.email) kv.set(LOCK_MAIL, u.email);
+  if (u) kv.set(LOCK_NAME, ui.name);
   if (ev === 'PASSWORD_RECOVERY') newPasswordSheet();
   if (u) { if (!meta || meta.uid !== u.id) startAccount(u); else queueSync(200); }
   if (ui.tab === 'ayarlar' && !sheet.open) render();
@@ -2394,6 +2410,108 @@ function authMsg(e) {
   return m || 'Bilinmeyen bir hata oluştu.';
 }
 
+/* ---- uygulama kilidi (hesap şifresi) ---- */
+const LOCK_KEY = 'moneta.lock', LOCK_MAIL = 'moneta.lockmail', LOCK_NAME = 'moneta.lockname';
+const b64 = u8 => btoa(String.fromCharCode(...u8));
+async function passHash(pass, salt) {
+  if (!crypto?.subtle) return null;
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new TextEncoder().encode(salt), iterations: 150000, hash: 'SHA-256' }, k, 256);
+  return b64(new Uint8Array(bits));
+}
+async function rememberPass(mail, pass) {
+  try {
+    const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+    const h = await passHash(pass, salt);
+    if (h) kv.set(LOCK_KEY, JSON.stringify({ mail: mail.toLowerCase(), salt, h }));
+    kv.set(LOCK_MAIL, mail);
+  } catch { /* kilit yine çevrimiçi doğrulamayla çalışır */ }
+}
+async function checkPass(pass) {
+  let rec = null;
+  try { rec = JSON.parse((await kv.get(LOCK_KEY)) || 'null'); } catch { rec = null; }
+  if (rec?.salt && rec.h) { try { if ((await passHash(pass, rec.salt)) === rec.h) return true; } catch { /* çevrimiçi dene */ } }
+  const mail = ui.user || (await kv.get(LOCK_MAIL)) || rec?.mail;
+  if (!mail) return false;
+  const { error } = await SB.auth.signInWithPassword({ email: mail, password: pass });
+  if (error) { if (/invalid login credentials/i.test(error.message || '')) return false; throw error; }
+  rememberPass(mail, pass);
+  return true;
+}
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+  else if (hiddenAt && Date.now() - hiddenAt > 60000 && ui.user && !ui.locked) showLock();
+});
+async function showLock() {
+  closeSheet();
+  ui.locked = true;
+  document.documentElement.classList.add('locked');
+  const mail = ui.user || (await kv.get(LOCK_MAIL)) || '';
+  const nm = ui.name || (await kv.get(LOCK_NAME)) || '';
+  let el = $('#lock');
+  if (!el) { el = document.createElement('div'); el.id = 'lock'; document.body.appendChild(el); }
+  el.innerHTML = `<form class="lock-box" novalidate>
+    <div class="welcome-logo" aria-hidden="true"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M9 21.5h14M10.5 18V12M16 18V9M21.5 18v-4" stroke="#fff" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg></div>
+    <h3>${nm ? `Merhaba, <span data-noi18n>${esc(nm)}</span>` : 'Moneta kilitli'}</h3>
+    <p>Devam etmek için hesap şifreni gir.</p>
+    ${mail ? `<p class="lock-mail" data-noi18n>${esc(mail)}</p>` : ''}
+    <input type="email" autocomplete="username" value="${esc(mail)}" hidden>
+    <input type="password" id="lk-pass" autocomplete="current-password" maxlength="72" placeholder="Şifre" aria-label="Şifre">
+    <p class="err" id="lk-err" hidden></p>
+    <button type="submit" class="btn primary block" id="lk-go">Kilidi aç</button>
+    <div class="auth-links"><button type="button" class="linkbtn" id="lk-reset">Şifremi unuttum</button><button type="button" class="linkbtn" id="lk-out">Farklı hesapla gir</button></div>
+  </form>`;
+  const pw = $('#lk-pass', el), err = $('#lk-err', el), go = $('#lk-go', el);
+  const msg = m => { err.textContent = m; err.hidden = false; go.disabled = false; go.textContent = I18N.t('Kilidi aç'); };
+  setTimeout(() => pw.focus(), 80);
+  $('form', el).addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!pw.value) return msg(I18N.t('Şifreni yaz.'));
+    go.disabled = true; go.textContent = I18N.t('Bekle…');
+    try {
+      if (await checkPass(pw.value)) unlock();
+      else { pw.value = ''; msg(I18N.t('Şifre hatalı.')); }
+    } catch (ex) { msg(I18N.t(authMsg(ex))); }
+  });
+  $('#lk-reset', el).addEventListener('click', async () => {
+    if (!mail) return msg(I18N.t('Farklı hesapla gir ve şifre yenilemeyi oradan iste.'));
+    const { error } = await SB.auth.resetPasswordForEmail(mail, { redirectTo: WEB_URL });
+    msg(I18N.t(error ? authMsg(error) : 'Şifre yenileme bağlantısını e-postana gönderdik.'));
+  });
+  $('#lk-out', el).addEventListener('click', async () => {
+    if (!confirm(I18N.t('Bu cihazdaki oturum kapatılsın mı? Kayıtların bulutta kalır; yeniden giriş yapınca geri gelir.'))) return;
+    try { await SB.auth.signOut({ scope: 'local' }); } catch { /* yerel oturum yine de temizlenir */ }
+    meta = null; saveMeta(); ui.user = null; ui.name = ''; ui.sync = null; kv.del(LOCK_KEY); kv.del(LOCK_NAME);
+    state = emptyState(state.settings); store.write(JSON.stringify(state)); scheduleReminders();
+    unlock(); render(); paintSync(); authSheet('in');
+  });
+}
+function unlock() {
+  ui.locked = false;
+  document.documentElement.classList.remove('locked');
+  $('#lock')?.remove();
+  render();
+}
+function nameSheet() {
+  openSheet(`<form class="form" id="nmForm" novalidate>
+    <div class="sheet-head"><div><h3>Adın</h3><p>Üst bölümde ve kilit ekranında görünür.</p></div>
+      <button type="button" class="icon-btn" data-close aria-label="Kapat">${ICON.close}</button></div>
+    <label class="field"><span>Adın</span><input id="nm-v" autocomplete="given-name" maxlength="40" value="${esc(ui.name)}"></label>
+    <p class="err" id="nm-err" hidden></p>
+    <button type="submit" class="btn primary block">Kaydet</button></form>`, el => {
+    setTimeout(() => $('#nm-v', el).focus(), 50);
+    $('#nmForm', el).addEventListener('submit', async e => {
+      e.preventDefault();
+      const v = $('#nm-v', el).value.trim(), err = $('#nm-err', el);
+      if (!v) { err.textContent = 'Adını yaz.'; err.hidden = false; return; }
+      const { error } = await SB.auth.updateUser({ data: { name: v } });
+      if (error) { err.textContent = authMsg(error); err.hidden = false; return; }
+      ui.name = v; kv.set(LOCK_NAME, v); closeSheet(); paintSync(); render(); toast('Adın kaydedildi.');
+    });
+  });
+}
+
 /* ---- hesap pencereleri ---- */
 function authSheet(mode = 'in', email = '', note = '') {
   const T = {
@@ -2405,6 +2523,7 @@ function authSheet(mode = 'in', email = '', note = '') {
     <div class="sheet-head"><div><h3>${T[0]}</h3><p>${T[1]}</p></div>
       <button type="button" class="icon-btn" data-close aria-label="Kapat">${ICON.close}</button></div>
     ${note ? `<p class="note-box">${note}</p>` : ''}
+    ${mode === 'up' ? '<label class="field"><span>Adın</span><input id="a-name" autocomplete="given-name" maxlength="40" placeholder="Üst bölümde görünür"></label>' : ''}
     <label class="field"><span>E-posta</span><input type="email" id="a-email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" maxlength="120" value="${esc(email)}"></label>
     ${mode !== 'reset' ? `<label class="field"><span>Şifre</span><input type="password" id="a-pass" autocomplete="${mode === 'up' ? 'new-password' : 'current-password'}" maxlength="72" placeholder="${mode === 'up' ? 'En az 6 karakter' : ''}"></label>` : ''}
     <p class="err" id="a-err" hidden></p>
@@ -2430,9 +2549,13 @@ function authSheet(mode = 'in', email = '', note = '') {
         if (mode === 'in') {
           const { error } = await SB.auth.signInWithPassword({ email: mail, password: pass });
           if (error) throw error;
+          rememberPass(mail, pass);
           closeSheet();
         } else if (mode === 'up') {
-          const { data, error } = await SB.auth.signUp({ email: mail, password: pass, options: { emailRedirectTo: WEB_URL } });
+          const nm = ($('#a-name', el)?.value || '').trim();
+          if (!nm) return fail('Adını yaz.');
+          const { data, error } = await SB.auth.signUp({ email: mail, password: pass, options: { emailRedirectTo: WEB_URL, data: { name: nm } } });
+          rememberPass(mail, pass);
           if (error) throw error;
           if (data.user && Array.isArray(data.user.identities) && !data.user.identities.length) throw new Error('already registered');
           if (data.session) closeSheet();
@@ -2460,6 +2583,7 @@ function newPasswordSheet() {
       if (v.length < 6) { err.textContent = 'Şifre en az 6 karakter olmalı.'; err.hidden = false; return; }
       const { error } = await SB.auth.updateUser({ password: v });
       if (error) { err.textContent = authMsg(error); err.hidden = false; return; }
+      if (ui.user) rememberPass(ui.user, v);
       closeSheet(); toast('Şifren değiştirildi.');
     });
   });
@@ -2469,7 +2593,7 @@ async function signOut() {
   await syncNow();
   if (pendingCount() && !(await ask('Gönderilmemiş değişiklikler var', `${pendingCount()} değişiklik internet olmadığı için buluta gönderilemedi. Şimdi çıkarsan bunlar kaybolur.`, 'Yine de çık'))) return;
   try { await SB.auth.signOut({ scope: 'local' }); } catch { /* yerel oturum yine de temizlenir */ }
-  meta = null; saveMeta(); ui.user = null; ui.sync = null;
+  meta = null; saveMeta(); ui.user = null; ui.name = ''; ui.sync = null; kv.del(LOCK_KEY); kv.del(LOCK_NAME);
   state = emptyState(state.settings); store.write(JSON.stringify(state)); scheduleReminders();
   render(); paintSync(); toast('Çıkış yapıldı.');
 }
@@ -2478,7 +2602,7 @@ async function deleteAccount() {
   const { error } = await SB.rpc('delete_account');
   if (error) { toast('Hesap silinemedi: ' + authMsg(error)); return; }
   try { await SB.auth.signOut({ scope: 'local' }); } catch { /* yoksay */ }
-  meta = null; saveMeta(); ui.user = null; ui.sync = null;
+  meta = null; saveMeta(); ui.user = null; ui.name = ''; ui.sync = null; kv.del(LOCK_KEY); kv.del(LOCK_NAME);
   render(); paintSync(); toast('Hesabın ve buluttaki kayıtların silindi.');
 }
 function accountCard() {
@@ -2488,7 +2612,9 @@ function accountCard() {
     <p class="muted small">Giriş yaparsan kayıtların telefonunda, iPhone'unda ve bilgisayarında aynı olur. Bu cihazdaki mevcut kayıtların hesabına aktarılır; internet yokken de çalışmaya devam eder.</p>
     <div class="btn-col"><button type="button" class="btn primary" data-act="signIn">Giriş yap</button><button type="button" class="btn" data-act="signUp">Hesap oluştur</button></div></div>`;
   return `<div class="card">${head}
-    <div class="setting"><div><b>${esc(ui.user)}</b><p id="syncLine">${syncText()}</p></div><button type="button" class="btn sm" data-act="syncNow">Şimdi eşitle</button></div>
+    <div class="setting"><div><b data-noi18n>${esc(displayName())}</b><p data-noi18n>${esc(ui.user)}</p></div><button type="button" class="btn sm" data-act="editName">Adı değiştir</button></div>
+    <div class="setting"><div><b>Eşitleme</b><p id="syncLine">${syncText()}</p></div><button type="button" class="btn sm" data-act="syncNow">Şimdi eşitle</button></div>
+    <p class="muted small">Uygulama her açıldığında ve 1 dakikadan uzun arka planda kaldığında hesap şifren sorulur.</p>
     <div class="btn-col"><button type="button" class="btn" data-act="signOut">Çıkış yap</button><button type="button" class="btn danger" data-act="delAccount">Hesabı sil</button></div></div>`;
 }
 
@@ -2599,6 +2725,7 @@ const actions = {
   signOut: () => signOut(),
   delAccount: () => deleteAccount(),
   syncNow: () => syncNow(true).then(ok => ok && toast('Eşitlendi.')),
+  editName: () => nameSheet(),
   tab: a => setTab(a.dataset.tab === 'home' ? homeTab() : a.dataset.tab),
   add: () => txSheet(),
   addType: a => txSheet(null, { type: a.dataset.type }),
@@ -2837,7 +2964,9 @@ async function boot() {
   if (h0 === 'ozet' && state.settings.simple) h0 = 'ana';
   ui.tab = TABS.includes(h0) && !(h0 === 'ana' && !state.settings.simple) ? h0 : homeTab();
   render();
-  if (first) welcomeSheet();
+  const hadSession = !!(SB && (await kv.get('kasadefteri.auth')));
+  if (hadSession) showLock();
+  else if (first || SB) welcomeSheet();
   initAuth();
   if (!isNative) return;
   if (first && state.settings.notify) enableReminders().then(ok => ok && scheduleReminders()).catch(() => {});
