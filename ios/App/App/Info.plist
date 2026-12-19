@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Moneta'yı şifre yazmadan Face ID ile açabilmen için kullanılır.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Fiş ve faturaların fotoğrafını çekip tutarı otomatik okuyabilmen için kamera kullanılır.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

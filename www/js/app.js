@@ -147,6 +147,8 @@ const WidgetP = isNative && Cap.getPlatform && Cap.getPlatform() === 'ios' ? plu
 // Fiş/fatura yazıları cihaz üzerinde okunur: iOS'ta Apple Vision (ios/App/App/ReceiptOCRPlugin.swift),
 // Android'de Google ML Kit (android/.../ReceiptOCRPlugin.java). Web'de Tesseract.js kullanılır.
 const OcrP = isNative ? plugin('ReceiptOCR') : null;
+// Face ID / Touch ID / parmak izi ile kilit açma (ios/App/App/BiometricPlugin.swift, android/.../BiometricPlugin.java)
+const BioP = isNative ? plugin('Biometric') : null;
 if (isNative) document.documentElement.classList.add('native');
 
 /* ================= depolama ================= */
@@ -1118,7 +1120,7 @@ function renderAyarlar() {
         ${ui.user ? '' : '<button type="button" class="btn" data-act="loadDemo">Örnek verileri yükle</button>'}
         <button type="button" class="btn danger" data-act="wipe">Tüm verileri sil</button>
       </div>
-      <p class="muted small" style="margin-top:16px">Moneta 1.5.0 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
+      <p class="muted small" style="margin-top:16px">Moneta 1.6.0 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
       <p class="muted small"><a href="https://hako54.github.io/Gelir-gider/gizlilik.html" target="_blank" rel="noopener">Gizlilik politikası</a> · <a href="https://hako54.github.io/Gelir-gider/destek.html" target="_blank" rel="noopener">Destek</a></p>
     </div>
   </div>`;
@@ -2438,6 +2440,44 @@ async function checkPass(pass) {
   rememberPass(mail, pass);
   return true;
 }
+/* biyometrik kilit açma: yalnızca bu cihazın tercihi */
+const BIO_KEY = 'moneta.bio', BIO_ASKED = 'moneta.bioasked';
+let bioInfo = null; // { available, type }
+async function bioCheck() {
+  if (!BioP) return (bioInfo = { available: false, type: 'none' });
+  if (bioInfo) return bioInfo;
+  try { bioInfo = await BioP.check(); } catch { bioInfo = { available: false, type: 'none' }; }
+  return bioInfo;
+}
+function bioLabel(t = bioInfo?.type) {
+  const ios = Cap?.getPlatform?.() === 'ios';
+  return t === 'face' ? (ios ? 'Face ID' : 'Yüz tanıma') : t === 'touch' ? 'Touch ID' : t === 'finger' ? 'Parmak izi' : 'Parmak izi / yüz tanıma';
+}
+const bioOn = async () => (await kv.get(BIO_KEY)) === '1' && (await bioCheck()).available;
+async function bioVerify() {
+  try {
+    await BioP.verify({ reason: I18N.t('Moneta’yı açmak için doğrula'), title: 'Moneta', cancel: I18N.t('Şifre kullan') });
+    return true;
+  } catch { return false; }
+}
+async function setBio(on) {
+  if (on) {
+    if (!(await bioCheck()).available) { toast(I18N.t('Bu cihazda biyometrik doğrulama ayarlı değil.')); return false; }
+    if (!(await bioVerify())) return false;
+    kv.set(BIO_KEY, '1'); toast(I18N.t(bioLabel()) + ' ' + I18N.t('ile açma açıldı.'));
+  } else { kv.del(BIO_KEY); toast(I18N.t(bioLabel()) + ' ' + I18N.t('ile açma kapatıldı.')); }
+  if (ui.tab === 'ayarlar' && !sheet.open) render();
+  return true;
+}
+async function offerBio() {
+  if (!ui.user || (await kv.get(BIO_ASKED)) || (await kv.get(BIO_KEY)) === '1' || !(await bioCheck()).available) return;
+  kv.set(BIO_ASKED, '1');
+  const L = bioLabel();
+  const en = I18N.lang === 'en', LL = I18N.t(L);
+  const q = en ? [`Unlock with ${LL}?`, `From now on you can open Moneta with ${LL} instead of typing your password. Your password always works too.`, `Use ${LL}`]
+    : [`${L} ile açılsın mı?`, `Bundan sonra Moneta'yı şifre yazmadan ${L} ile açabilirsin. Şifren yine her zaman geçerli olur.`, `${L} kullan`];
+  if (await ask(q[0], q[1], q[2], false)) setBio(true);
+}
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') hiddenAt = Date.now();
@@ -2460,17 +2500,24 @@ async function showLock() {
     <input type="password" id="lk-pass" autocomplete="current-password" maxlength="72" placeholder="Şifre" aria-label="Şifre">
     <p class="err" id="lk-err" hidden></p>
     <button type="submit" class="btn primary block" id="lk-go">Kilidi aç</button>
+    <button type="button" class="btn block" id="lk-bio" hidden></button>
     <div class="auth-links"><button type="button" class="linkbtn" id="lk-reset">Şifremi unuttum</button><button type="button" class="linkbtn" id="lk-out">Farklı hesapla gir</button></div>
   </form>`;
   const pw = $('#lk-pass', el), err = $('#lk-err', el), go = $('#lk-go', el);
   const msg = m => { err.textContent = m; err.hidden = false; go.disabled = false; go.textContent = I18N.t('Kilidi aç'); };
-  setTimeout(() => pw.focus(), 80);
+  const bio = $('#lk-bio', el);
+  const tryBio = async () => { if (await bioVerify()) unlock(); else pw.focus(); };
+  if (await bioOn()) {
+    bio.hidden = false; bio.textContent = I18N.t(bioLabel()) + ' ' + I18N.t('ile aç');
+    bio.addEventListener('click', tryBio);
+    setTimeout(tryBio, 300);
+  } else setTimeout(() => pw.focus(), 80);
   $('form', el).addEventListener('submit', async e => {
     e.preventDefault();
     if (!pw.value) return msg(I18N.t('Şifreni yaz.'));
     go.disabled = true; go.textContent = I18N.t('Bekle…');
     try {
-      if (await checkPass(pw.value)) unlock();
+      if (await checkPass(pw.value)) { unlock(); setTimeout(offerBio, 400); }
       else { pw.value = ''; msg(I18N.t('Şifre hatalı.')); }
     } catch (ex) { msg(I18N.t(authMsg(ex))); }
   });
@@ -2482,10 +2529,15 @@ async function showLock() {
   $('#lk-out', el).addEventListener('click', async () => {
     if (!confirm(I18N.t('Bu cihazdaki oturum kapatılsın mı? Kayıtların bulutta kalır; yeniden giriş yapınca geri gelir.'))) return;
     try { await SB.auth.signOut({ scope: 'local' }); } catch { /* yerel oturum yine de temizlenir */ }
-    meta = null; saveMeta(); ui.user = null; ui.name = ''; ui.sync = null; kv.del(LOCK_KEY); kv.del(LOCK_NAME);
+    meta = null; saveMeta(); ui.user = null; ui.name = ''; ui.sync = null; kv.del(LOCK_KEY); kv.del(LOCK_NAME); kv.del(BIO_KEY); kv.del(BIO_ASKED);
     state = emptyState(state.settings); store.write(JSON.stringify(state)); scheduleReminders();
     unlock(); render(); paintSync(); authSheet('in');
   });
+}
+async function refreshBio() {
+  const i = await bioCheck();
+  ui.bio = { available: i.available, on: i.available && (await kv.get(BIO_KEY)) === '1' };
+  if (ui.tab === 'ayarlar' && !sheet.open && !ui.locked) render();
 }
 function unlock() {
   ui.locked = false;
@@ -2551,6 +2603,7 @@ function authSheet(mode = 'in', email = '', note = '') {
           if (error) throw error;
           rememberPass(mail, pass);
           closeSheet();
+          setTimeout(offerBio, 1500);
         } else if (mode === 'up') {
           const nm = ($('#a-name', el)?.value || '').trim();
           if (!nm) return fail('Adını yaz.');
@@ -2593,7 +2646,7 @@ async function signOut() {
   await syncNow();
   if (pendingCount() && !(await ask('Gönderilmemiş değişiklikler var', `${pendingCount()} değişiklik internet olmadığı için buluta gönderilemedi. Şimdi çıkarsan bunlar kaybolur.`, 'Yine de çık'))) return;
   try { await SB.auth.signOut({ scope: 'local' }); } catch { /* yerel oturum yine de temizlenir */ }
-  meta = null; saveMeta(); ui.user = null; ui.name = ''; ui.sync = null; kv.del(LOCK_KEY); kv.del(LOCK_NAME);
+  meta = null; saveMeta(); ui.user = null; ui.name = ''; ui.sync = null; kv.del(LOCK_KEY); kv.del(LOCK_NAME); kv.del(BIO_KEY); kv.del(BIO_ASKED);
   state = emptyState(state.settings); store.write(JSON.stringify(state)); scheduleReminders();
   render(); paintSync(); toast('Çıkış yapıldı.');
 }
@@ -2602,7 +2655,7 @@ async function deleteAccount() {
   const { error } = await SB.rpc('delete_account');
   if (error) { toast('Hesap silinemedi: ' + authMsg(error)); return; }
   try { await SB.auth.signOut({ scope: 'local' }); } catch { /* yoksay */ }
-  meta = null; saveMeta(); ui.user = null; ui.name = ''; ui.sync = null; kv.del(LOCK_KEY); kv.del(LOCK_NAME);
+  meta = null; saveMeta(); ui.user = null; ui.name = ''; ui.sync = null; kv.del(LOCK_KEY); kv.del(LOCK_NAME); kv.del(BIO_KEY); kv.del(BIO_ASKED);
   render(); paintSync(); toast('Hesabın ve buluttaki kayıtların silindi.');
 }
 function accountCard() {
@@ -2614,7 +2667,8 @@ function accountCard() {
   return `<div class="card">${head}
     <div class="setting"><div><b data-noi18n>${esc(displayName())}</b><p data-noi18n>${esc(ui.user)}</p></div><button type="button" class="btn sm" data-act="editName">Adı değiştir</button></div>
     <div class="setting"><div><b>Eşitleme</b><p id="syncLine">${syncText()}</p></div><button type="button" class="btn sm" data-act="syncNow">Şimdi eşitle</button></div>
-    <p class="muted small">Uygulama her açıldığında ve 1 dakikadan uzun arka planda kaldığında hesap şifren sorulur.</p>
+    ${ui.bio?.available ? `<div class="setting"><div><b data-noi18n>${esc(I18N.t(bioLabel()) + ' ' + I18N.t('ile aç'))}</b><p>Şifre yerine kullanılır. Bu cihaza özel ayar.</p></div><button type="button" class="btn sm${ui.bio.on ? '' : ' primary'}" data-act="toggleBio">${ui.bio.on ? 'Devre dışı bırak' : 'Etkinleştir'}</button></div>` : ''}
+    <p class="muted small">Uygulama her açıldığında ve 1 dakikadan uzun arka planda kaldığında kilitlenir.</p>
     <div class="btn-col"><button type="button" class="btn" data-act="signOut">Çıkış yap</button><button type="button" class="btn danger" data-act="delAccount">Hesabı sil</button></div></div>`;
 }
 
@@ -2726,6 +2780,7 @@ const actions = {
   delAccount: () => deleteAccount(),
   syncNow: () => syncNow(true).then(ok => ok && toast('Eşitlendi.')),
   editName: () => nameSheet(),
+  toggleBio: () => setBio(!ui.bio?.on).then(() => refreshBio()),
   tab: a => setTab(a.dataset.tab === 'home' ? homeTab() : a.dataset.tab),
   add: () => txSheet(),
   addType: a => txSheet(null, { type: a.dataset.type }),
@@ -2968,6 +3023,7 @@ async function boot() {
   if (hadSession) showLock();
   else if (first || SB) welcomeSheet();
   initAuth();
+  refreshBio();
   if (!isNative) return;
   if (first && state.settings.notify) enableReminders().then(ok => ok && scheduleReminders()).catch(() => {});
   Notif.addListener('localNotificationActionPerformed', a => setTab(a.notification?.extra?.tab || 'odemeler'));

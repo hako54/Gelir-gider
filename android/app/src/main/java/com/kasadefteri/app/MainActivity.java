@@ -9,6 +9,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(ReceiptOCRPlugin.class);
+        registerPlugin(BiometricPlugin.class);
         super.onCreate(savedInstanceState);
         // Sayfa uçlarında esneme/parlama efekti olmasın (iOS'taki bounce kapatma ile aynı)
         if (getBridge() != null && getBridge().getWebView() != null) {

@@ -24,6 +24,7 @@
 		C249C5C16B5C5F10E7B8575B /* ReceiptOCRPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = E06F830DB6E4CEE372B69FFA /* ReceiptOCRPlugin.swift */; };
 		D6EB60C961AE16A02B017E72 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 12A6EFD6C639A27BC268532E /* Foundation.framework */; };
 		E695E07B712ED085E3EE5F18 /* WidgetBridgePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2F12367046D5E083F4ECE75 /* WidgetBridgePlugin.swift */; };
+		A1B2C3D4E5F6A7B8C9D0E1F2 /* BiometricPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E2D3C4B5A6F7E8D9C0B1A2 /* BiometricPlugin.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -73,6 +74,7 @@
 		DFC9B2EAD99B7BD59AB297EA /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/SwiftUI.framework; sourceTree = DEVELOPER_DIR; };
 		E06F830DB6E4CEE372B69FFA /* ReceiptOCRPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReceiptOCRPlugin.swift; sourceTree = "<group>"; };
 		EB33E07869C2A4E499A5D619 /* MonetaWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MonetaWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		F1E2D3C4B5A6F7E8D9C0B1A2 /* BiometricPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BiometricPlugin.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -133,6 +135,7 @@
 				1E5B699B1FE63DEEB8FD31A2 /* MonetaViewController.swift */,
 				40E7C7AAEFBE77F82FA3055B /* App.entitlements */,
 				E06F830DB6E4CEE372B69FFA /* ReceiptOCRPlugin.swift */,
+				F1E2D3C4B5A6F7E8D9C0B1A2 /* BiometricPlugin.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -287,6 +290,7 @@
 				E695E07B712ED085E3EE5F18 /* WidgetBridgePlugin.swift in Sources */,
 				7530B868D68A17FCAF0067B3 /* MonetaViewController.swift in Sources */,
 				C249C5C16B5C5F10E7B8575B /* ReceiptOCRPlugin.swift in Sources */,
+				A1B2C3D4E5F6A7B8C9D0E1F2 /* BiometricPlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

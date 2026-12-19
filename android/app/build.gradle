@@ -38,6 +38,8 @@ dependencies {
     implementation project(':capacitor-android')
     // Fiş / fatura okuma (cihaz üzerinde, Latin alfabesi — Türkçe dahil)
     implementation 'com.google.mlkit:text-recognition:16.0.1'
+    // Parmak izi / yüz tanıma ile kilit açma
+    implementation 'androidx.biometric:biometric:1.1.0'
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
