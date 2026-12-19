@@ -123,7 +123,7 @@ struct SmallView: View {
                     Text("\(n.when) · \(n.amt)").font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
                 }
             } else {
-                Text("Gider \(s.exp)").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                Text("\(L("Gider", "Expense")) \(s.exp)").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
             }
         }
     }
@@ -173,10 +173,10 @@ struct MediumView: View {
             }
             .frame(width: 118, alignment: .leading)
             VStack(alignment: .leading, spacing: 6) {
-                Text("Sıradaki ödemeler").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                Text(L("Sıradaki ödemeler", "Next payments")).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
                 if s.next.isEmpty {
                     Spacer(minLength: 0)
-                    Text("Bekleyen ödeme yok").font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text(L("Bekleyen ödeme yok", "No pending payments")).font(.system(size: 12)).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
                 } else {
                     ForEach(Array(s.next.prefix(3).enumerated()), id: \.offset) { _, item in Row(item: item) }
@@ -193,7 +193,7 @@ struct EmptyStateView: View {
         VStack(alignment: .leading, spacing: 6) {
             Brand(month: nil)
             Spacer(minLength: 0)
-            Text("Özeti görmek için Moneta'yı bir kez aç.").font(.system(size: 12)).foregroundStyle(.secondary)
+            Text(L("Özeti görmek için Moneta'yı bir kez aç.", "Open Moneta once to see your summary.")).font(.system(size: 12)).foregroundStyle(.secondary)
             Spacer(minLength: 0)
         }
     }
@@ -224,4 +224,10 @@ struct MonetaWidget: Widget {
         .description("Bu ay kalan tutar, gecikmeler ve sıradaki ödemeler.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
+}
+
+/// Widget'ın kendi sabit yazıları: cihaz dili Türkçe ise Türkçe, değilse İngilizce
+/// (diğer metinler uygulamanın seçili dilinde, özet verisiyle birlikte gelir).
+func L(_ tr: String, _ en: String) -> String {
+    (Locale.preferredLanguages.first ?? "tr").hasPrefix("tr") ? tr : en
 }

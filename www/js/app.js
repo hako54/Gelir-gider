@@ -25,6 +25,10 @@ const trUpper = s => s.toLocaleUpperCase('tr-TR');
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 const MON_S = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
 const WDAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+// Dil desteği (www/js/i18n.js): ekrandaki metinleri çevirir; burada yalnızca ay/gün adları ve sayı biçimi ayarlanır
+const I18N = window.I18N || { lang: 'tr', t: s => s, cmdToTr: s => s, locale: 'tr-TR', speech: 'tr-TR', cal: null, langs: { tr: 'Türkçe' }, setLang() {}, start() {} };
+const LOC = I18N.locale;
+if (I18N.cal) { MONTHS.splice(0, 12, ...I18N.cal.months); MON_S.splice(0, 12, ...I18N.cal.monS); WDAYS.splice(0, 7, ...I18N.cal.wdays); }
 const monthLabel = s => { const [y, m] = s.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; };
 const monShort = s => { const [y, m] = s.split('-').map(Number); return `${MON_S[m - 1]} ${String(y).slice(2)}`; };
 const dateLabel = (s, withYear = true) => { const d = parseD(s); return `${d.getDate()} ${MONTHS[d.getMonth()]}${withYear ? ' ' + d.getFullYear() : ''}`; };
@@ -69,12 +73,12 @@ function money(n, opts = {}) {
   const a = Math.abs(n);
   const dec = opts.dec ?? (Math.round(a * 100) % 100 ? 2 : 0);
   const k = cur + dec;
-  const f = fmtCache[k] || (fmtCache[k] = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: cur, minimumFractionDigits: dec, maximumFractionDigits: dec }));
+  const f = fmtCache[k] || (fmtCache[k] = new Intl.NumberFormat(LOC, { style: 'currency', currency: cur, currencyDisplay: 'narrowSymbol', minimumFractionDigits: dec, maximumFractionDigits: dec }));
   let s = f.format(a);
   if (n < 0 && a >= 0.005) s = '−' + s; else if (opts.sign && n > 0) s = '+' + s;
   return s;
 }
-const trNum = (n, d) => n.toLocaleString('tr-TR', { maximumFractionDigits: d });
+const trNum = (n, d) => n.toLocaleString(LOC, { maximumFractionDigits: d });
 function compact(n, inc) {
   if (masked(inc)) return MASK();
   const a = Math.abs(n), sg = n < 0 ? '−' : '', sym = SYMBOL[state.settings.currency] || '';
@@ -89,10 +93,11 @@ function parseAmount(v) {
   if (lc > -1 && ld > -1) s = lc > ld ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
   else if (lc > -1) s = s.replace(/,/g, (m, i) => (i === lc ? '.' : ''));
   else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  if (I18N.lang !== 'tr' && /^\d{1,3}(,\d{3})+$/.test(String(v ?? '').replace(/[^\d.,]/g, ''))) s = String(v).replace(/[^\d]/g, ''); // 1,250 = bin iki yüz elli
   const n = parseFloat(s);
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : NaN;
 }
-const amountInputValue = n => (n ? n.toLocaleString('tr-TR', { maximumFractionDigits: 2 }) : '');
+const amountInputValue = n => (n ? n.toLocaleString(LOC, { maximumFractionDigits: 2 }) : '');
 
 /* ================= ödeme türleri ================= */
 const KINDS = {
@@ -125,9 +130,9 @@ const STATUS = {
 };
 const statusLabel = (st, dir) => (dir === 'income' ? STATUS[st].inc : STATUS[st].label);
 function initials(name) {
-  const w = String(name).replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+  const w = String(I18N.t(name)).replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
   if (!w.length) return '?';
-  return trUpper(w.length > 1 ? w[0][0] + w[1][0] : w[0].slice(0, 2));
+  return (w.length > 1 ? w[0][0] + w[1][0] : w[0].slice(0, 2)).toLocaleUpperCase(LOC);
 }
 
 /* ================= mobil (Capacitor) ================= */
@@ -336,7 +341,7 @@ function debtStatus(d) {
   if (d.due < today()) return 'overdue';
   return dayDiff(today(), d.due) <= state.settings.remindDays ? 'soon' : 'upcoming';
 }
-const DEBT_STATUS = { paid: 'Kapandı', overdue: 'Vadesi geçti', soon: 'Vadesi yaklaşıyor', upcoming: 'Açık' };
+const DEBT_STATUS = { paid: 'Kapandı', overdue: 'Vadesi geçti', soon: 'Vadesi yaklaşıyor', upcoming: 'Devam ediyor' };
 // Hatırlatıcı: { id, title, date, time: 'SS:DD', repeat: none|daily|weekly|monthly|yearly, day, done, note }
 const REPEATS = { none: 'Tekrar yok', daily: 'Her gün', weekly: 'Her hafta', monthly: 'Her ay', yearly: 'Her yıl' };
 const remById = id => state.reminders.find(r => r.id === id);
@@ -407,15 +412,15 @@ async function syncReminders() {
     const n = v.due.length + v.soon.length;
     out.push({
       id: +d.replace(/-/g, ''), schedule: { at: at(d), allowWhileIdle: true },
-      title: v.due.length ? (v.due.length > 1 ? `${v.due.length} ödemenin son günü` : `${v.due[0].plan.name} için son gün`) : `Yaklaşan ${n > 1 ? n + ' ödeme' : 'ödeme'}`,
-      body: lines.join('\n'), smallIcon: 'ic_stat_kasa', extra: { tab: 'odemeler' },
+      title: I18N.t(v.due.length ? (v.due.length > 1 ? `${v.due.length} ödemenin son günü` : `${v.due[0].plan.name} için son gün`) : `Yaklaşan ${n > 1 ? n + ' ödeme' : 'ödeme'}`),
+      body: I18N.t(lines.join('\n')), smallIcon: 'ic_stat_kasa', extra: { tab: 'odemeler' },
     });
     if (out.length >= 36) break;
   }
   const late = overdueBefore(addMonths(cm, 1)).filter(o => o.plan.dir === 'expense');
   if (late.length) {
     const t = new Date(now); t.setHours(hour, 0, 0, 0); if (t <= now) t.setDate(t.getDate() + 1);
-    out.push({ id: 1, schedule: { at: t, allowWhileIdle: true }, title: `${late.length} gecikmiş ödemen var`, body: list(late.slice(0, 4)), smallIcon: 'ic_stat_kasa', extra: { tab: 'odemeler' } });
+    out.push({ id: 1, schedule: { at: t, allowWhileIdle: true }, title: I18N.t(`${late.length} gecikmiş ödemen var`), body: I18N.t(list(late.slice(0, 4))), smallIcon: 'ic_stat_kasa', extra: { tab: 'odemeler' } });
   }
   // Serbest hatırlatıcılar (kendi saatinde) ve borç vadeleri
   for (const r of state.reminders.filter(x => !x.done)) {
@@ -431,7 +436,7 @@ async function syncReminders() {
     out.push({ id: hashId('debt' + db.id + db.due), schedule: { at: at(db.due), allowWhileIdle: true }, title: db.dir === 'lent' ? `${db.person} bugün ödemeli` : `${db.person} borcunun vadesi bugün`, body: `Kalan ${money(debtLeft(db))}`, smallIcon: 'ic_stat_kasa', extra: { tab: 'borclar' } });
   }
   out.sort((a, b) => a.schedule.at - b.schedule.at);
-  if (out.length) await Notif.schedule({ notifications: out.slice(0, 62) });
+  if (out.length) await Notif.schedule({ notifications: out.slice(0, 62).map(n => ({ ...n, title: I18N.t(n.title), body: I18N.t(n.body) })) });
 }
 async function enableReminders() {
   if (!Notif) return false;
@@ -973,7 +978,7 @@ function renderBorclar() {
     <div><span class="eyebrow">Kalan taksitlerim</span><b>${money(instAmt)}</b></div>
     <div class="total"><span class="eyebrow">Toplam borcum</span><b>${money(borrowed + instAmt)}</b></div>
   </div></div>
-  <div class="toolbar">${segHtml('debtView', { open: 'Açık', closed: 'Kapanan', all: 'Tümü' }, ui.debtView)}</div>
+  <div class="toolbar">${segHtml('debtView', { open: 'Devam eden', closed: 'Kapanan', all: 'Tümü' }, ui.debtView)}</div>
   ${state.debts.length ? `<div class="card">
     ${block('lent', 'Alacaklarım', 'bana borçlu olanlar')}
     ${block('borrowed', 'Borçlarım', 'benim ödeyeceklerim')}
@@ -1073,10 +1078,12 @@ function renderAyarlar() {
     ${accountCard()}
     <div class="card">
       <h2>Genel</h2>
+      <div class="setting"><div><b>Dil</b><p>Uygulamanın dili.</p></div>
+        <select id="s-lang" data-change="s-lang" data-noi18n>${Object.entries(I18N.langs).map(([k, v]) => `<option value="${k}" ${k === I18N.lang ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <div class="setting"><div><b>Para birimi</b><p>Tutarlar bu birimle gösterilir.</p></div>
         <select id="s-cur" data-change="s-cur">${Object.entries(CURRENCIES).map(([k, v]) => `<option value="${k}" ${k === s.currency ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <div class="setting"><div><b>Tema</b><p>Sistem, cihazının ayarını izler.</p></div>
-        <select id="s-theme" data-change="s-theme">${Object.entries({ system: 'Sistem', light: 'Açık', dark: 'Koyu' }).map(([k, v]) => `<option value="${k}" ${k === s.theme ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+        <select id="s-theme" data-change="s-theme">${Object.entries({ system: 'Sistem', light: 'Aydınlık', dark: 'Koyu' }).map(([k, v]) => `<option value="${k}" ${k === s.theme ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <div class="setting"><div><b>Görünüm</b><p>Sade: tek ana ekran, büyük düğmeler. Ayrıntılı: grafikler ve tüm sekmeler.</p></div>
         <select id="s-simple" data-change="s-simple"><option value="1" ${s.simple ? 'selected' : ''}>Sade</option><option value="0" ${s.simple ? '' : 'selected'}>Ayrıntılı</option></select></div>
       <div class="setting"><div><b>Tutarları gizle</b><p>Yanındakiler görmesin diye tutarlar **** olarak görünür. Üstteki göz düğmesiyle tek dokunuşta açıp kapatabilirsin.</p></div>
@@ -1111,7 +1118,7 @@ function renderAyarlar() {
         ${ui.user ? '' : '<button type="button" class="btn" data-act="loadDemo">Örnek verileri yükle</button>'}
         <button type="button" class="btn danger" data-act="wipe">Tüm verileri sil</button>
       </div>
-      <p class="muted small" style="margin-top:16px">Moneta 1.3.0 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
+      <p class="muted small" style="margin-top:16px">Moneta 1.4.0 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
       <p class="muted small"><a href="https://hako54.github.io/Gelir-gider/gizlilik.html" target="_blank" rel="noopener">Gizlilik politikası</a> · <a href="https://hako54.github.io/Gelir-gider/destek.html" target="_blank" rel="noopener">Destek</a></p>
     </div>
   </div>`;
@@ -1166,7 +1173,11 @@ function welcomeSheet() {
     </ul>
     <button type="button" class="btn primary block" id="w-start">Kendi bilgilerimle başla</button>
     <button type="button" class="btn ghost block" id="w-demo">Önce örneklerle gez</button>
+    ${SB ? '<button type="button" class="btn ghost block" id="w-signin">Zaten hesabım var, giriş yap</button>' : ''}
+    <div class="lang-row" role="group" aria-label="Dil" data-noi18n>${Object.entries(I18N.langs).map(([k, v]) => `<button type="button" class="chip${k === I18N.lang ? ' on' : ''}" data-lang="${k}" aria-pressed="${k === I18N.lang}">${v}</button>`).join('')}</div>
   </div>`, el => {
+    $$('[data-lang]', el).forEach(b => b.addEventListener('click', () => I18N.setLang(b.dataset.lang)));
+    $('#w-signin', el)?.addEventListener('click', () => authSheet('in'));
     $('#w-start', el).addEventListener('click', () => setupSheet());
     $('#w-demo', el).addEventListener('click', () => { state = emptyState(state.settings); seedDemo(state); commit('Örnek veriler yüklendi. Hazır olunca üstteki düğmeyle temizleyebilirsin.'); });
   });
@@ -1728,7 +1739,7 @@ function listenIOS(onPartial) {
       // Önceki (yarım kalmış) bir dinleme hâlâ açıksa önce kapat; "Ongoing speech recognition" hatasında bir kez daha dene
       try { await SpeechP.stop(); } catch { /* yok say */ }
       await new Promise(r => setTimeout(r, 250));
-      const opts = { language: 'tr-TR', maxResults: 1, partialResults: true, popup: false };
+      const opts = { language: I18N.speech, maxResults: 1, partialResults: true, popup: false };
       try { return await SpeechP.start(opts); } catch (e) {
         if (!/ongoing/i.test(String(e && e.message))) throw e;
         try { await SpeechP.stop(); } catch { /* yok say */ }
@@ -1748,7 +1759,7 @@ async function listen(onPartial) {
     if (perm.speechRecognition !== 'granted') perm = await SpeechP.requestPermissions();
     if (perm.speechRecognition !== 'granted') throw new Error('Mikrofon izni verilmedi. Telefon ayarlarından izin verebilirsin.');
     if (Cap.getPlatform && Cap.getPlatform() === 'ios') return listenIOS(onPartial);
-    const r = await SpeechP.start({ language: 'tr-TR', maxResults: 1, prompt: 'Söyle: “markete 450 lira harcadım”', partialResults: false, popup: true });
+    const r = await SpeechP.start({ language: I18N.speech, maxResults: 1, prompt: I18N.t('Söyle: “markete 450 lira harcadım”'), partialResults: false, popup: true });
     return (r.matches && r.matches[0]) || '';
   }
   // Tarayıcı: anlık sonuçlar gösterilir; konuşma durunca ya da mikrofona dokununca biter
@@ -1758,7 +1769,7 @@ async function listen(onPartial) {
     const end = (fn, v) => { if (done) return; done = true; stopListening = null; clearTimeout(idle); clearTimeout(hard); try { r.abort(); } catch { /* yok say */ } fn(v); };
     const finish = () => end(resolve, last);
     stopListening = finish;
-    r.lang = 'tr-TR'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
+    r.lang = I18N.speech; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
     r.onresult = e => {
       last = Array.from(e.results).map(x => x[0].transcript).join(' ').trim();
       if (last && onPartial) onPartial(last);
@@ -2125,6 +2136,17 @@ function matchPlanOcc(s, type) {
 const capFirst = s => { s = String(s).trim(); return s.charAt(0).toLocaleUpperCase('tr-TR') + s.slice(1); };
 
 function parseCommand(text) {
+  if (I18N.lang === 'tr') return parseCommandTr(text);
+  // Diğer dillerde komut önce Türkçe anahtar kelimelere çevrilir; ekranda söylenen özgün metin gösterilir
+  const orig = String(text || '').trim().replace(/\s+/g, ' '), conv = I18N.cmdToTr(orig);
+  const r = parseCommandTr(conv);
+  if (r) {
+    if (r.heard != null) r.heard = orig;
+    if (r.note && r.note === conv.slice(0, 80)) r.note = orig.slice(0, 80);
+  }
+  return r;
+}
+function parseCommandTr(text) {
   const heard = String(text || '').trim().replace(/\s+/g, ' ');
   const s0 = ' ' + asc(heard).replace(/₺\s*(\d)/g, '$1 lira ').replace(/(\d)\s*(tl|₺)\b/g, '$1 lira').replace(/(\d)(bin|lira)\b/g, '$1 $2') + ' ';
   if (/hatirlat|hatirla\b|unutma|animsat/.test(s0)) {
@@ -2672,6 +2694,7 @@ document.addEventListener('change', e => {
   else if (id === 'f-txcat') ui.txCat = v;
   else if (id === 's-cur') { state.settings.currency = v; save(); }
   else if (id === 's-theme') { state.settings.theme = v; applyTheme(); save(); }
+  else if (id === 's-lang') I18N.setLang(v);
   else if (id === 's-remind') { state.settings.remindDays = +v; save(); }
   else if (id === 's-simple') { state.settings.simple = v === '1'; save(); }
   else if (id === 's-hide') { state.settings.hide = v; if (v !== 'none') state.settings.hideLevel = v; save(); }
@@ -2758,7 +2781,9 @@ function syncWidget() {
   clearTimeout(widgetT);
   widgetT = setTimeout(() => {
     let json;
-    try { json = JSON.stringify(widgetPayload()); } catch { return; }
+    // widget metinleri ana ekran widget'ında gösterilir; dil çevirisi burada uygulanır
+    const tr = v => typeof v === 'string' ? I18N.t(v) : Array.isArray(v) ? v.map(tr) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, tr(x)])) : v;
+    try { json = JSON.stringify(tr(widgetPayload())); } catch { return; }
     if (json === widgetLast) return;
     widgetLast = json;
     WidgetP.update({ json }).catch(() => { widgetLast = ''; });
