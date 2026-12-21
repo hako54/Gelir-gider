@@ -613,3 +613,11 @@ html, body { max-width: 100%; overflow-x: clip; }
 .ytable.q th.q-sum, .ytable.q td.q-sum { width: 19%; text-align: center; }
 .ytable.q td.q-sum b { display: block; font-size: 12.5px; }
 .ytable.q td.q-sum small { display: block; color: var(--ink-3); font-size: 10.5px; }
+
+/* kredi kartı / kredi başlıkları */
+.sub-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 14px 6px 4px; padding-top: 10px; border-top: 1px solid var(--line); }
+.list-head + .sub-head { border-top: 0; padding-top: 0; margin-top: 4px; }
+.sub-head h3 { margin: 0; font-size: 15px; }
+.sub-head span { color: var(--ink-3); font-size: 12.5px; text-align: right; }
+.plan-group { margin-top: 14px; }
+.plan-group > .sub-head { border-top: 0; padding-top: 0; margin: 0 4px 8px; }

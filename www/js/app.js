@@ -586,7 +586,7 @@ function occRow(o, opts = {}) {
   return `<li class="row">
     <button type="button" class="row-main" data-act="occ" data-key="${o.key}">
       <span class="mono ${p.dir === 'income' ? 'income' : ''}">${esc(initials(p.name))}</span>
-      <span class="row-text"><b>${esc(planName(p))}</b><small>${esc(bits.join(' · '))}</small></span>
+      <span class="row-text"><b data-noi18n>${esc(planName(p))}</b><small>${esc(bits.join(' · '))}</small></span>
       <span class="row-amt"><b class="${o.estimated ? 'est' : ''}">${o.estimated ? '≈ ' : ''}${money(o.amount, { inc: p.dir === 'income' })}</b>
         <span class="pill ${o.status}">${statusLabel(o.status, p.dir)}</span></span>
     </button>${action}</li>`;
@@ -928,7 +928,7 @@ function payYearHtml() {
   if (!plans.length) return `<div class="card"><div class="toolbar">${nav}</div><div class="empty"><b>${y} yılında plan yok</b>Ödeme planı eklediğinde her ayın durumu bu tabloda görünür.</div></div>`;
   if (ui.yearMode === 'quarter') return payQuarterHtml(y, months, plans, nav, cm);
   const totals = months.map(() => ({ all: 0, paid: 0 }));
-  const rows = plans.map(p => `<tr><td><b>${esc(planName(p))}</b><small>${p.dir === 'income' ? 'Gelir' : esc(KINDS[p.kind]?.label || 'Ödeme')}${p.count ? ` · ${p.count} taksit` : ''}</small></td>
+  const rows = plans.map(p => `<tr><td><b data-noi18n>${esc(planName(p))}</b><small>${p.dir === 'income' ? 'Gelir' : esc(KINDS[p.kind]?.label || 'Ödeme')}${p.count ? ` · ${p.count} taksit` : ''}</small></td>
     ${months.map((m, i) => {
       const o = occ(p, m);
       if (!o) return '<td><span class="ycell none" aria-hidden="true"></span></td>';
@@ -973,7 +973,7 @@ function payQuarterHtml(y, months, plans, nav, cm) {
       return `<td><button type="button" class="ycell ${o.status}" data-act="occ" data-key="${o.key}" title="${esc(planName(p))} · ${monthLabel(m)} · ${statusLabel(o.status, p.dir)} · ${money(o.amount, { inc: p.dir === 'income' })}">${o.estimated ? '≈' : ''}${compact(o.amount, p.dir === 'income')}<i>${mark}${p.count ? ` ${o.index}/${p.count}` : ''}</i></button></td>`;
     }).join('');
     if (p.dir === 'expense') { qTot.all += rs; qTot.paid += rp; }
-    return `<tr><td><b>${esc(planName(p))}</b><small>${p.dir === 'income' ? 'Gelir' : esc(KINDS[p.kind]?.label || 'Ödeme')}${p.count ? ` · ${p.count} taksit` : ''}</small></td>${cells}
+    return `<tr><td><b data-noi18n>${esc(planName(p))}</b><small>${p.dir === 'income' ? 'Gelir' : esc(KINDS[p.kind]?.label || 'Ödeme')}${p.count ? ` · ${p.count} taksit` : ''}</small></td>${cells}
       <td class="q-sum"><b>${compact(rs, p.dir === 'income')}</b><small>${rs && rp >= rs ? '✓' : rp ? `${I18N.t('kalan')} ${compact(rs - rp, p.dir === 'income')}` : ''}</small></td></tr>`;
   }).join('');
   const foot = t => `<td>${t.all ? compact(t.all) : '–'}<small>${t.all ? (t.paid >= t.all ? I18N.t('tamamı ödendi') : `${I18N.t('kalan')} ${compact(t.all - t.paid)}`) : ''}</small></td>`;
@@ -991,7 +991,7 @@ function plansHtml() {
   if (!state.plans.length) return `<div class="card"><div class="empty"><b>Henüz ödeme planı yok</b>Düzenli ödeme ve gelirlerini ekle.<br><button type="button" class="btn primary" data-act="newPlan">Ödeme planı ekle</button></div></div>`;
   const sorted = state.plans.slice().sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name, 'tr') : a.dir === 'income' ? 1 : -1));
   let monthlyExp = 0, monthlyInc = 0;
-  const cards = sorted.map(p => {
+  const cardOf = p => {
     const s = planStats(p);
     const finished = p.count && !s.remaining;
     const perMonth = +p.amount / (+p.freq || 1);
@@ -1002,11 +1002,20 @@ function plansHtml() {
       : `<div><span>Yıllık tutar</span><b>${p.variable ? '≈ ' : ''}${money(perMonth * 12, { inc: p.dir === 'income' })}</b></div><div><span>Sonraki</span><b>${s.next ? dateLabel(s.next.due) : '–'}</b></div>`;
     return `<button type="button" class="plan" data-act="editPlan" data-id="${p.id}">
       <div class="plan-top"><span class="mono ${p.dir === 'income' ? 'income' : ''}">${esc(initials(p.name))}</span>
-        <span class="row-text"><b>${esc(planName(p))}</b><small>${esc(sched)}</small></span>
+        <span class="row-text"><b data-noi18n>${esc(planName(p))}</b><small>${esc(sched)}</small></span>
         <span class="row-amt"><b>${p.variable ? '≈ ' : ''}${money(+p.amount, { inc: p.dir === 'income' })}</b>${finished ? '<span class="pill paid">Bitti</span>' : p.autopay ? '<span class="tag">Talimatlı</span>' : ''}</span></div>
       ${p.count ? `<div class="progress" style="margin:0" aria-label="${s.paid}/${p.count} taksit ödendi"><i style="width:${(s.paid / p.count * 100).toFixed(1)}%"></i></div>` : ''}
       <div class="plan-meta">${p.count ? `<div><span>Ödenen</span><b>${s.paid}/${p.count} taksit</b></div><div><span>Sonraki</span><b>${s.next ? dateLabel(s.next.due) : '–'}</b></div>` : ''}${left}</div>
     </button>`;
+  };
+  const PGP = { card: 'Kredi kartları', loan: 'Krediler', other: 'Faturalar ve diğer ödemeler', income: 'Düzenli gelirler' };
+  const grpOf = p => (p.dir === 'income' ? 'income' : payGroup(p.name, p.kind));
+  const cards = ['card', 'loan', 'other', 'income'].map(k => {
+    const g = sorted.filter(p => grpOf(p) === k);
+    if (!g.length) return '';
+    const html = g.map(cardOf).join('');
+    const mon = g.filter(p => !(p.count && !planStats(p).remaining)).reduce((a, p) => a + (+p.amount / (+p.freq || 1)), 0);
+    return `<div class="plan-group"><div class="sub-head"><h3>${PGP[k]}</h3><span>${g.length} · ${I18N.t('aylık')} ${money(Math.round(mon), { inc: k === 'income' })}</span></div><div class="plans">${html}</div></div>`;
   }).join('');
   return `<div class="card"><div class="sumstrip">
       <div><span class="eyebrow">Plan sayısı</span><b>${state.plans.length}</b></div>
@@ -1014,7 +1023,7 @@ function plansHtml() {
       <div><span class="eyebrow">Aylık gelirler</span><b>${money(Math.round(monthlyInc), { inc: true })}</b></div>
       <div><span class="eyebrow">Aylık kalan</span><b>${money(Math.round(monthlyInc - monthlyExp), { sign: true, inc: true })}</b></div>
     </div></div>
-    <div class="plans">${cards}</div>`;
+    ${cards}`;
 }
 
 /* ================= BORÇLAR ================= */
@@ -1041,10 +1050,18 @@ function debtRow(d) {
   return swipeRow('debt', d.id, `
     <button type="button" class="row-main" data-act="editDebt" data-id="${d.id}">
       <span class="mono ${d.dir === 'lent' ? 'income' : 'exp'}">${esc(initials(d.person))}</span>
-      <span class="row-text"><b>${esc(d.person)}</b><small>${esc(bits.join(' · '))}</small></span>
+      <span class="row-text"><b data-noi18n>${esc(d.person)}</b><small>${esc(bits.join(' · '))}</small></span>
       <span class="row-amt"><b>${money(st === 'paid' ? d.amount : left)}</b><span class="pill ${st}">${DEBT_STATUS[st]}</span></span>
     </button>${st === 'paid' ? `<span class="pay-done">${ICON.check}</span>` : `<button type="button" class="btn sm pay-btn ${st === 'overdue' ? 'primary' : ''}" data-act="payDebt" data-id="${d.id}">Ödeme</button>`}`);
 }
+// Kredi kartı / kredi ayrımı: adında "kart" geçenler kart; kredi türü, banka, esnek hesap, KMH krediye girer
+const BANK_RE = /bank|ziraat|enpara|garanti|akbank|\bteb\b|halk|vak[ıi]f|yap[ıi] ?kredi|\bing\b|qnb|denizbank|i[sş] ?bankas|kuveyt|albaraka|fibabanka|odeabank|esnek|kmh|kredi|hesap|ihtiya[cç]/i;
+function payGroup(name, kind) {
+  if (/kart/i.test(name || '') || kind === 'kart') return 'card';
+  if (kind === 'kredi' || BANK_RE.test(name || '')) return 'loan';
+  return 'other';
+}
+const PG_TITLE = { card: 'Kredi kartları', loan: 'Krediler', other: 'Diğer', person: 'Kişiler' };
 function installmentDebts() {
   return state.plans.filter(p => p.dir === 'expense' && p.count).map(p => ({ p, st: planStats(p) })).filter(x => x.st.remaining > 0)
     .sort((a, b) => b.st.remAmt - a.st.remAmt);
@@ -1059,6 +1076,12 @@ function renderBorclar() {
   const sorted = show.slice().sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || b.date.localeCompare(a.date));
   const block = (dir, title, sub) => {
     const list = sorted.filter(d => d.dir === dir);
+    if (dir === 'borrowed' && list.length) {
+      const g = { card: [], loan: [], person: [] };
+      list.forEach(d => { const k = payGroup(d.person); g[k === 'other' ? 'person' : k].push(d); });
+      const parts = ['card', 'loan', 'person'].filter(k => g[k].length).map(k => `<div class="sub-head"><h3>${PG_TITLE[k]}</h3><span>${g[k].length} · ${money(g[k].reduce((a, d) => a + (debtLeft(d) > 0 ? debtLeft(d) : 0), 0))}</span></div><ul class="list">${g[k].map(debtRow).join('')}</ul>`).join('');
+      return `<div class="list-head"><h2>${title}</h2><span>${sub}</span></div>${parts}`;
+    }
     return `<div class="list-head"><h2>${title}</h2><span>${sub}</span></div>${list.length ? `<ul class="list">${list.map(debtRow).join('')}</ul>` : `<p class="muted small" style="margin:4px 6px 8px">Kayıt yok.</p>`}`;
   };
   el.innerHTML = `<div class="page-title">
@@ -1077,10 +1100,11 @@ function renderBorclar() {
     ${block('borrowed', 'Borçlarım', 'benim ödeyeceklerim')}
   </div>` : ''}
   ${inst.length && ui.debtView !== 'closed' ? `<div class="card"><div class="list-head"><h2>Taksitli borçlarım</h2><span>${inst.length} plan · ${money(instAmt)}</span></div>
-    <ul class="list">${inst.map(({ p, st }) => `<li class="row"><button type="button" class="row-main" data-act="editPlan" data-id="${p.id}">
+    ${['card', 'loan', 'other'].map(k => { const g = inst.filter(x => payGroup(x.p.name, x.p.kind) === k); return g.length ? `<div class="sub-head"><h3>${PG_TITLE[k]}</h3><span>${g.length} · ${money(g.reduce((a, x) => a + x.st.remAmt, 0))} · ${I18N.t('aylık')} ${money(g.reduce((a, x) => a + (+x.p.amount), 0))}</span></div>
+    <ul class="list">${g.map(({ p, st }) => `<li class="row"><button type="button" class="row-main" data-act="editPlan" data-id="${p.id}">
       <span class="mono">${esc(initials(p.name))}</span>
-      <span class="row-text"><b>${esc(planName(p))}</b><small>${st.remaining} taksit × ${money(+p.amount)}${st.next ? ' · sonraki ' + dateShort(st.next.due) : ''}</small></span>
-      <span class="row-amt"><b>${money(st.remAmt)}</b>${st.next && st.next.status === 'overdue' ? '<span class="pill overdue">Gecikti</span>' : ''}</span></button></li>`).join('')}</ul>
+      <span class="row-text"><b data-noi18n>${esc(planName(p))}</b><small>${st.remaining} taksit × ${money(+p.amount)}${st.next ? ' · sonraki ' + dateShort(st.next.due) : ''}</small></span>
+      <span class="row-amt"><b>${money(st.remAmt)}</b>${st.next && st.next.status === 'overdue' ? '<span class="pill overdue">Gecikti</span>' : ''}</span></button></li>`).join('')}</ul>` : ''; }).join('')}
     <p class="muted small" style="margin:8px 6px 0">Ödemeler'deki taksit sayısı belli planlardan hesaplanır; taksit ödedikçe azalır.</p></div>` : ''}
   ${state.debts.length || inst.length ? '' : `<div class="card"><div class="empty"><b>Henüz borç kaydı yok</b>Birine borç verdiğinde ya da birinden aldığında buraya ekle. Mikrofonla “Ahmet'e 2 bin lira borç verdim” demen de yeterli.<br><button type="button" class="btn primary" data-act="newDebt">Borç ekle</button></div></div>`}`;
 }
@@ -1211,7 +1235,7 @@ function renderAyarlar() {
         ${ui.user ? '' : '<button type="button" class="btn" data-act="loadDemo">Örnek verileri yükle</button>'}
         <button type="button" class="btn danger" data-act="wipe">Tüm verileri sil</button>
       </div>
-      <p class="muted small" style="margin-top:16px">Moneta 1.8.1 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
+      <p class="muted small" style="margin-top:16px">Moneta 1.9.0 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
       <p class="muted small"><a href="https://hako54.github.io/Gelir-gider/gizlilik.html" target="_blank" rel="noopener">Gizlilik politikası</a> · <a href="https://hako54.github.io/Gelir-gider/destek.html" target="_blank" rel="noopener">Destek</a></p>
     </div>
   </div>`;
