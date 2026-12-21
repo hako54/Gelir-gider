@@ -592,3 +592,9 @@ html.locked body > *:not(#lock):not(#toast) { visibility: hidden; }
 .fx-info { display: grid; }
 .fx-info b { font-size: 15px; }
 .fx-info small { color: var(--ink-3); font-size: 12px; }
+
+/* iPhone: 16px'ten küçük yazılı alanlara dokununca sayfa yakınlaşıp ekrandan taşıyordu */
+@media (pointer: coarse) {
+  input, select, textarea, .amount-field select.cur-sel, .fx-rate input { font-size: 16px !important; }
+}
+html, body { max-width: 100%; overflow-x: clip; }
