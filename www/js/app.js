@@ -953,33 +953,37 @@ const yKey = () => `<div class="ykey">
       <span><i style="background:var(--surface-2);border:1px solid var(--line)"></i>Bekliyor</span>
       <span>≈ tahmini tutar</span>
     </div>`;
-// 3 aylık görünüm: her hücre o çeyrekteki taksitlerin toplamı; dokununca ilk ödenmemiş ay açılır
+// 3 aylık görünüm: çeyrek seçilir, o çeyreğin 3 ayı ayrı sütunlarda ve yanında 3 ayın toplamı gösterilir
 function payQuarterHtml(y, months, plans, nav, cm) {
-  const Q = [0, 1, 2, 3].map(q => months.slice(q * 3, q * 3 + 3));
-  const curQ = cm.startsWith(y + '-') ? Math.floor((+cm.slice(5) - 1) / 3) : -1;
-  const qLabel = q => `${MON_S[q * 3]}–${MON_S[q * 3 + 2]}`;
-  const totals = Q.map(() => ({ all: 0, paid: 0 }));
-  const rank = { overdue: 4, soon: 3, pending: 2, upcoming: 2 };
-  const rows = plans.map(p => `<tr><td><b>${esc(planName(p))}</b><small>${p.dir === 'income' ? 'Gelir' : esc(KINDS[p.kind]?.label || 'Ödeme')}${p.count ? ` · ${p.count} taksit` : ''}</small></td>
-    ${Q.map((ms, qi) => {
-      const os = ms.map(m => occ(p, m)).filter(o => o && o.status !== 'skipped');
-      if (!os.length) return '<td><span class="ycell none" aria-hidden="true"></span></td>';
-      const sum = os.reduce((a, o) => a + o.amount, 0), done = os.filter(isDone);
-      const paidSum = done.reduce((a, o) => a + o.amount, 0);
-      if (p.dir === 'expense') { totals[qi].all += sum; totals[qi].paid += paidSum; }
-      const open = os.filter(o => !isDone(o));
-      const st = !open.length ? 'paid' : open.reduce((a, o) => ((rank[o.status] || 1) > (rank[a] || 1) ? o.status : a), 'pending');
-      const first = open[0] || os[0];
-      const mark = !open.length ? '✓' : st === 'overdue' ? '!' : '';
-      return `<td><button type="button" class="ycell ${st}" data-act="occ" data-key="${first.key}" title="${esc(planName(p))} · ${qLabel(qi)} · ${done.length}/${os.length} ${p.dir === 'income' ? 'alındı' : 'ödendi'} · ${money(sum, { inc: p.dir === 'income' })}">${os.some(o => o.estimated) ? '≈' : ''}${compact(sum, p.dir === 'income')}<i>${mark} ${done.length}/${os.length}</i></button></td>`;
-    }).join('')}</tr>`).join('');
+  const curQ = cm.startsWith(y + '-') ? Math.floor((+cm.slice(5) - 1) / 3) : 0;
+  if (ui.yearQ == null || ui.yearQ.y !== y) ui.yearQ = { y, q: curQ };
+  const q = ui.yearQ.q, ms = months.slice(q * 3, q * 3 + 3);
+  const qName = i => (I18N.lang === 'en' ? 'Q' + (i + 1) : (i + 1) + '. çeyrek');
+  const picker = `<div class="seg q-pick" role="group">${[0, 1, 2, 3].map(i => `<button type="button" class="${i === q ? 'on' : ''}" aria-pressed="${i === q}" data-act="yearQ" data-v="${i}">${qName(i)}<small>${MON_S[i * 3]}–${MON_S[i * 3 + 2]}</small></button>`).join('')}</div>`;
+  const qPlans = plans.filter(p => ms.some(m => occIndex(p, m)));
+  const totals = ms.map(() => ({ all: 0, paid: 0 })), qTot = { all: 0, paid: 0 };
+  const rows = qPlans.map(p => {
+    let rs = 0, rp = 0;
+    const cells = ms.map((m, i) => {
+      const o = occ(p, m);
+      if (!o) return '<td><span class="ycell none" aria-hidden="true"></span></td>';
+      if (o.status !== 'skipped') { rs += o.amount; if (isDone(o)) rp += o.amount; }
+      if (p.dir === 'expense' && o.status !== 'skipped') { totals[i].all += o.amount; if (isDone(o)) totals[i].paid += o.amount; }
+      const mark = isDone(o) ? '✓' : o.status === 'overdue' ? '!' : o.status === 'skipped' ? '–' : '';
+      return `<td><button type="button" class="ycell ${o.status}" data-act="occ" data-key="${o.key}" title="${esc(planName(p))} · ${monthLabel(m)} · ${statusLabel(o.status, p.dir)} · ${money(o.amount, { inc: p.dir === 'income' })}">${o.estimated ? '≈' : ''}${compact(o.amount, p.dir === 'income')}<i>${mark}${p.count ? ` ${o.index}/${p.count}` : ''}</i></button></td>`;
+    }).join('');
+    if (p.dir === 'expense') { qTot.all += rs; qTot.paid += rp; }
+    return `<tr><td><b>${esc(planName(p))}</b><small>${p.dir === 'income' ? 'Gelir' : esc(KINDS[p.kind]?.label || 'Ödeme')}${p.count ? ` · ${p.count} taksit` : ''}</small></td>${cells}
+      <td class="q-sum"><b>${compact(rs, p.dir === 'income')}</b><small>${rs && rp >= rs ? '✓' : rp ? `${I18N.t('kalan')} ${compact(rs - rp, p.dir === 'income')}` : ''}</small></td></tr>`;
+  }).join('');
+  const foot = t => `<td>${t.all ? compact(t.all) : '–'}<small>${t.all ? (t.paid >= t.all ? I18N.t('tamamı ödendi') : `${I18N.t('kalan')} ${compact(t.all - t.paid)}`) : ''}</small></td>`;
   return `<div class="card">
-    <div class="card-head"><div class="toolbar">${nav}</div><p>Her hücre 3 ayın toplamı; alttaki sayı ödenen ay / toplam ay. Dokununca ödenmemiş ilk ay açılır.</p></div>
-    <div class="scroll-x"><table class="ytable q">
-      <thead><tr><th>Ödeme</th>${Q.map((_, q) => `<th class="${q === curQ ? 'cur' : ''}">${I18N.lang === 'en' ? 'Q' + (q + 1) : (q + 1) + '. çeyrek'}<small>${qLabel(q)}</small></th>`).join('')}</tr></thead>
+    <div class="card-head"><div class="toolbar">${nav}</div>${picker}</div>
+    ${qPlans.length ? `<div class="scroll-x"><table class="ytable q">
+      <thead><tr><th>Ödeme</th>${ms.map(m => `<th class="${m === cm ? 'cur' : ''}">${MONTHS[+m.slice(5) - 1]}</th>`).join('')}<th class="q-sum">3 ay</th></tr></thead>
       <tbody>${rows}</tbody>
-      <tfoot><tr><td>3 aylık ödeme toplamı</td>${totals.map(t => `<td>${t.all ? compact(t.all) : '–'}<small>${t.all ? (t.paid >= t.all ? I18N.t('tamamı ödendi') : `${I18N.t('kalan')} ${compact(t.all - t.paid)}`) : ''}</small></td>`).join('')}</tr></tfoot>
-    </table></div>
+      <tfoot><tr><td>Ödeme toplamı</td>${totals.map(foot).join('')}${foot(qTot)}</tr></tfoot>
+    </table></div>` : `<div class="empty"><b>Bu çeyrekte ödeme yok</b>Başka bir çeyrek seç.</div>`}
     ${yKey()}
   </div>`;
 }
@@ -1207,7 +1211,7 @@ function renderAyarlar() {
         ${ui.user ? '' : '<button type="button" class="btn" data-act="loadDemo">Örnek verileri yükle</button>'}
         <button type="button" class="btn danger" data-act="wipe">Tüm verileri sil</button>
       </div>
-      <p class="muted small" style="margin-top:16px">Moneta 1.8.0 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
+      <p class="muted small" style="margin-top:16px">Moneta 1.8.1 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
       <p class="muted small"><a href="https://hako54.github.io/Gelir-gider/gizlilik.html" target="_blank" rel="noopener">Gizlilik politikası</a> · <a href="https://hako54.github.io/Gelir-gider/destek.html" target="_blank" rel="noopener">Destek</a></p>
     </div>
   </div>`;
@@ -2946,6 +2950,7 @@ const actions = {
   payShift: a => { ui.payMonth = addMonths(ui.payMonth, +a.dataset.v); render(); },
   payToday: () => { ui.payMonth = thisMonth(); render(); },
   yearShift: a => { ui.payYear += +a.dataset.v; render(); },
+  yearQ: a => { ui.yearQ = { y: ui.payYear, q: +a.dataset.v }; render(); },
   yearMode: a => { ui.yearMode = a.dataset.v; try { localStorage.setItem('moneta.yearMode', ui.yearMode); } catch { /* yoksay */ } render(); },
   occ: a => occSheet(a.dataset.key),
   quickpay: a => {

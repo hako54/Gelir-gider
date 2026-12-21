@@ -606,3 +606,10 @@ html, body { max-width: 100%; overflow-x: clip; }
 .ytable.q th small { display: block; font-weight: 600; font-size: 10.5px; }
 .ytable.q .ycell { min-height: 46px; }
 .ytable.q .ycell i { display: block; }
+
+.q-pick { display: grid; grid-template-columns: repeat(4, 1fr); width: 100%; margin-top: 10px; }
+.q-pick button { display: grid; line-height: 1.2; padding: 6px 4px; }
+.q-pick small { font-size: 10.5px; color: var(--ink-3); font-weight: 600; }
+.ytable.q th.q-sum, .ytable.q td.q-sum { width: 19%; text-align: center; }
+.ytable.q td.q-sum b { display: block; font-size: 12.5px; }
+.ytable.q td.q-sum small { display: block; color: var(--ink-3); font-size: 10.5px; }
