@@ -598,3 +598,11 @@ html.locked body > *:not(#lock):not(#toast) { visibility: hidden; }
   input, select, textarea, .amount-field select.cur-sel, .fx-rate input { font-size: 16px !important; }
 }
 html, body { max-width: 100%; overflow-x: clip; }
+
+/* yıllık tablo: 3 aylık görünüm telefona sığar */
+.ytable.q { min-width: 0; font-size: 12px; table-layout: fixed; }
+.ytable.q th:first-child, .ytable.q td:first-child { min-width: 0; width: 34%; max-width: none; }
+.ytable.q .ycell { width: 100%; padding: 6px 2px; }
+.ytable.q th small { display: block; font-weight: 600; font-size: 10.5px; }
+.ytable.q .ycell { min-height: 46px; }
+.ytable.q .ycell i { display: block; }

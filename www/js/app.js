@@ -135,8 +135,9 @@ function detectCur(text) {
 function compact(n, inc) {
   if (masked(inc)) return MASK();
   const a = Math.abs(n), sg = n < 0 ? '−' : '', sym = SYMBOL[state.settings.currency] || '';
-  if (a >= 1e6) return `${sg}${sym}${trNum(a / 1e6, 1)} mn`;
-  if (a >= 1e3) return `${sg}${sym}${trNum(a / 1e3, a < 1e4 ? 1 : 0)} bin`;
+  const en = I18N.lang === 'en';
+  if (a >= 1e6) return `${sg}${sym}${trNum(a / 1e6, 1)}${en ? 'M' : ' mn'}`;
+  if (a >= 1e3) return `${sg}${sym}${trNum(a / 1e3, a < 1e4 ? 1 : 0)}${en ? 'k' : ' bin'}`;
   return `${sg}${sym}${trNum(a, 0)}`;
 }
 function parseAmount(v) {
@@ -503,7 +504,7 @@ async function enableReminders() {
 /* ================= arayüz durumu ================= */
 const ui = {
   tab: 'ozet', period: 'month', anchor: today(), type: 'all', cat: 'all', showTable: false,
-  payMonth: thisMonth(), payView: 'list', payYear: new Date().getFullYear(),
+  payMonth: thisMonth(), payView: 'list', payYear: new Date().getFullYear(), yearMode: (() => { try { return localStorage.getItem('moneta.yearMode') || 'month'; } catch { return 'month'; } })(),
   txScope: 'month', txMonth: thisMonth(), txType: 'all', txCat: 'all', txQ: '', debtView: 'open',
   user: null, sync: null,
 };
@@ -923,8 +924,9 @@ function payYearHtml() {
   const months = Array.from({ length: 12 }, (_, i) => `${y}-${pad(i + 1)}`);
   const plans = state.plans.filter(p => months.some(m => occIndex(p, m)))
     .sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name, 'tr') : a.dir === 'income' ? 1 : -1));
-  const nav = navHtml('yearShift', String(y));
+  const nav = navHtml('yearShift', String(y)) + segHtml('yearMode', { month: 'Aylık', quarter: '3 aylık' }, ui.yearMode);
   if (!plans.length) return `<div class="card"><div class="toolbar">${nav}</div><div class="empty"><b>${y} yılında plan yok</b>Ödeme planı eklediğinde her ayın durumu bu tabloda görünür.</div></div>`;
+  if (ui.yearMode === 'quarter') return payQuarterHtml(y, months, plans, nav, cm);
   const totals = months.map(() => ({ all: 0, paid: 0 }));
   const rows = plans.map(p => `<tr><td><b>${esc(planName(p))}</b><small>${p.dir === 'income' ? 'Gelir' : esc(KINDS[p.kind]?.label || 'Ödeme')}${p.count ? ` · ${p.count} taksit` : ''}</small></td>
     ${months.map((m, i) => {
@@ -939,15 +941,46 @@ function payYearHtml() {
     <div class="scroll-x"><table class="ytable">
       <thead><tr><th>Ödeme</th>${months.map(m => `<th class="${m === cm ? 'cur' : ''}">${MON_S[+m.slice(5) - 1]}</th>`).join('')}</tr></thead>
       <tbody>${rows}</tbody>
-      <tfoot><tr><td>Aylık ödeme toplamı</td>${totals.map(t => `<td>${t.all ? compact(t.all) : '–'}<small>${t.all ? (t.paid >= t.all ? 'tamamı ödendi' : `kalan ${compact(t.all - t.paid)}`) : ''}</small></td>`).join('')}</tr></tfoot>
+      <tfoot><tr><td>Aylık ödeme toplamı</td>${totals.map(t => `<td>${t.all ? compact(t.all) : '–'}<small>${t.all ? (t.paid >= t.all ? I18N.t('tamamı ödendi') : `${I18N.t('kalan')} ${compact(t.all - t.paid)}`) : ''}</small></td>`).join('')}</tr></tfoot>
     </table></div>
-    <div class="ykey">
+    ${yKey()}
+  </div>`;
+}
+const yKey = () => `<div class="ykey">
       <span><i style="background:var(--good-soft);border:1px solid var(--good)"></i>Ödendi</span>
       <span><i style="background:var(--crit-soft);border:1px solid var(--crit)"></i>Gecikti</span>
       <span><i style="background:var(--warn-soft);border:1px solid var(--warn)"></i>Yaklaşıyor</span>
       <span><i style="background:var(--surface-2);border:1px solid var(--line)"></i>Bekliyor</span>
       <span>≈ tahmini tutar</span>
-    </div>
+    </div>`;
+// 3 aylık görünüm: her hücre o çeyrekteki taksitlerin toplamı; dokununca ilk ödenmemiş ay açılır
+function payQuarterHtml(y, months, plans, nav, cm) {
+  const Q = [0, 1, 2, 3].map(q => months.slice(q * 3, q * 3 + 3));
+  const curQ = cm.startsWith(y + '-') ? Math.floor((+cm.slice(5) - 1) / 3) : -1;
+  const qLabel = q => `${MON_S[q * 3]}–${MON_S[q * 3 + 2]}`;
+  const totals = Q.map(() => ({ all: 0, paid: 0 }));
+  const rank = { overdue: 4, soon: 3, pending: 2, upcoming: 2 };
+  const rows = plans.map(p => `<tr><td><b>${esc(planName(p))}</b><small>${p.dir === 'income' ? 'Gelir' : esc(KINDS[p.kind]?.label || 'Ödeme')}${p.count ? ` · ${p.count} taksit` : ''}</small></td>
+    ${Q.map((ms, qi) => {
+      const os = ms.map(m => occ(p, m)).filter(o => o && o.status !== 'skipped');
+      if (!os.length) return '<td><span class="ycell none" aria-hidden="true"></span></td>';
+      const sum = os.reduce((a, o) => a + o.amount, 0), done = os.filter(isDone);
+      const paidSum = done.reduce((a, o) => a + o.amount, 0);
+      if (p.dir === 'expense') { totals[qi].all += sum; totals[qi].paid += paidSum; }
+      const open = os.filter(o => !isDone(o));
+      const st = !open.length ? 'paid' : open.reduce((a, o) => ((rank[o.status] || 1) > (rank[a] || 1) ? o.status : a), 'pending');
+      const first = open[0] || os[0];
+      const mark = !open.length ? '✓' : st === 'overdue' ? '!' : '';
+      return `<td><button type="button" class="ycell ${st}" data-act="occ" data-key="${first.key}" title="${esc(planName(p))} · ${qLabel(qi)} · ${done.length}/${os.length} ${p.dir === 'income' ? 'alındı' : 'ödendi'} · ${money(sum, { inc: p.dir === 'income' })}">${os.some(o => o.estimated) ? '≈' : ''}${compact(sum, p.dir === 'income')}<i>${mark} ${done.length}/${os.length}</i></button></td>`;
+    }).join('')}</tr>`).join('');
+  return `<div class="card">
+    <div class="card-head"><div class="toolbar">${nav}</div><p>Her hücre 3 ayın toplamı; alttaki sayı ödenen ay / toplam ay. Dokununca ödenmemiş ilk ay açılır.</p></div>
+    <div class="scroll-x"><table class="ytable q">
+      <thead><tr><th>Ödeme</th>${Q.map((_, q) => `<th class="${q === curQ ? 'cur' : ''}">${I18N.lang === 'en' ? 'Q' + (q + 1) : (q + 1) + '. çeyrek'}<small>${qLabel(q)}</small></th>`).join('')}</tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot><tr><td>3 aylık ödeme toplamı</td>${totals.map(t => `<td>${t.all ? compact(t.all) : '–'}<small>${t.all ? (t.paid >= t.all ? I18N.t('tamamı ödendi') : `${I18N.t('kalan')} ${compact(t.all - t.paid)}`) : ''}</small></td>`).join('')}</tr></tfoot>
+    </table></div>
+    ${yKey()}
   </div>`;
 }
 function plansHtml() {
@@ -1174,7 +1207,7 @@ function renderAyarlar() {
         ${ui.user ? '' : '<button type="button" class="btn" data-act="loadDemo">Örnek verileri yükle</button>'}
         <button type="button" class="btn danger" data-act="wipe">Tüm verileri sil</button>
       </div>
-      <p class="muted small" style="margin-top:16px">Moneta 1.7.1 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
+      <p class="muted small" style="margin-top:16px">Moneta 1.8.0 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
       <p class="muted small"><a href="https://hako54.github.io/Gelir-gider/gizlilik.html" target="_blank" rel="noopener">Gizlilik politikası</a> · <a href="https://hako54.github.io/Gelir-gider/destek.html" target="_blank" rel="noopener">Destek</a></p>
     </div>
   </div>`;
@@ -2913,6 +2946,7 @@ const actions = {
   payShift: a => { ui.payMonth = addMonths(ui.payMonth, +a.dataset.v); render(); },
   payToday: () => { ui.payMonth = thisMonth(); render(); },
   yearShift: a => { ui.payYear += +a.dataset.v; render(); },
+  yearMode: a => { ui.yearMode = a.dataset.v; try { localStorage.setItem('moneta.yearMode', ui.yearMode); } catch { /* yoksay */ } render(); },
   occ: a => occSheet(a.dataset.key),
   quickpay: a => {
     const o = occByKey(a.dataset.key);
