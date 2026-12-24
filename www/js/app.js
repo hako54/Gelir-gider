@@ -1062,6 +1062,143 @@ function payGroup(name, kind) {
   return 'other';
 }
 const PG_TITLE = { card: 'Kredi kartları', loan: 'Krediler', other: 'Diğer', person: 'Kişiler' };
+/* ---- borç kapatma planı ----
+   Faizli bakiyeler (kart, KMH/esnek hesap, kişiler) her ay faiz işler; kullanıcının ayırdığı aylık
+   bütçeyle önce tüm bakiyelerin faizi, kalanıyla stratejiye göre sıradaki borç ödenir.
+   Taksitli planlar kendi takviminde ödenir; biten taksitlerin tutarı istenirse bütçeye eklenir. */
+const DEF_RATE = { card: 3.5, loan: 4, person: 0 };
+const debtGroupOf = d => { const g = payGroup(d.person); return g === 'other' ? 'person' : g; };
+const debtRate = d => (Number.isFinite(+d.rate) && d.rate !== '' && d.rate != null ? +d.rate : DEF_RATE[debtGroupOf(d)]);
+function payoffSettings() {
+  const ps = state.settings.payoff || {};
+  return { budget: +ps.budget || 0, strategy: ps.strategy === 'snowball' ? 'snowball' : 'avalanche', roll: ps.roll !== false };
+}
+function payoffDebts() { return state.debts.filter(d => d.dir === 'borrowed' && debtLeft(d) > 0); }
+// En az ödeme önerisi: faiz + anaparanın %3'ü (kişisel borçlarda %3)
+function payoffMinBudget() { return Math.ceil(payoffDebts().reduce((a, d) => a + debtLeft(d) * (debtRate(d) / 100 + 0.03), 0) / 100) * 100; }
+function simulatePayoff(budget, strategy, roll) {
+  const start = addMonths(thisMonth(), 1), MAXM = 360;
+  const ds = payoffDebts().map(d => ({ id: d.id, name: d.person, bal: debtLeft(d), r: debtRate(d) / 100, est: !(Number.isFinite(+d.rate) && d.rate !== '' && d.rate != null), start: debtLeft(d), end: null, interest: 0 }));
+  const inst = installmentDebts().map(({ p }) => ({ p, last: addMonths(p.start, (p.count - 1) * (+p.freq || 1)) }));
+  const lastInst = inst.reduce((a, x) => (x.last > a ? x.last : a), '');
+  const order = () => ds.filter(d => d.bal > 0.005).sort(strategy === 'snowball' ? (a, b) => a.bal - b.bal || b.r - a.r : (a, b) => b.r - a.r || a.bal - b.bal);
+  const series = [];
+  let totalInt = 0, grows = false, m = 0;
+  for (; m < MAXM; m++) {
+    const mon = addMonths(start, m);
+    let instLeft = 0;
+    inst.forEach(x => { for (let k = 0; ; k++) { const mm = addMonths(mon, k); if (mm > x.last) break; const o = occ(x.p, mm); if (o && !isDone(o) && o.status !== 'skipped') instLeft += o.amount; } });
+    const open = ds.filter(d => d.bal > 0.005);
+    series.push({ mon, rev: open.reduce((a, d) => a + d.bal, 0), inst: instLeft });
+    if (!open.length) break;
+    let avail = budget + (roll ? inst.filter(x => x.last < mon).reduce((a, x) => a + (+x.p.amount), 0) : 0);
+    // faiz
+    let monthInt = 0;
+    open.forEach(d => { const i = d.bal * d.r; d.bal += i; d.interest += i; monthInt += i; });
+    totalInt += monthInt;
+    if (avail < monthInt - 0.5) grows = true;
+    // önce her borcun faizi (bütçe yetmezse orantılı)
+    const k = monthInt > 0 ? Math.min(1, avail / monthInt) : 1;
+    open.forEach(d => { const pay = d.bal * d.r / (1 + d.r) * k; d.bal -= pay; avail -= pay; });
+    // kalan bütçe sıradaki borca
+    for (const d of order()) { if (avail <= 0.005) break; const pay = Math.min(avail, d.bal); d.bal -= pay; avail -= pay; if (d.bal <= 0.005) { d.bal = 0; d.end = mon; } }
+    ds.forEach(d => { if (d.bal <= 0.005 && !d.end) { d.bal = 0; d.end = mon; } });
+    if (grows && m > 24 && series[series.length - 1].rev > series[0].rev * 1.5) break;
+  }
+  const revEnd = ds.every(d => d.end) ? ds.reduce((a, d) => (d.end > a ? d.end : a), '') : null;
+  const freeAt = revEnd ? (lastInst > revEnd ? lastInst : revEnd) : null;
+  return { ds, totalInt, revEnd, freeAt, lastInst, series, grows: !revEnd };
+}
+function payoffSvg(series) {
+  if (series.length < 2) return '';
+  const W = 640, H = 170, P = 6, max = Math.max(...series.map(x => x.rev + x.inst)) || 1;
+  const X = i => P + i * (W - 2 * P) / (series.length - 1), Y = v => H - 18 - v / max * (H - 30);
+  const area = key => `M${X(0)},${Y(0)} ` + series.map((x, i) => `L${X(i)},${Y(key(x))}`).join(' ') + ` L${X(series.length - 1)},${Y(0)} Z`;
+  const yrs = series.map((x, i) => [x.mon, i]).filter(([mo]) => mo.endsWith('-01'));
+  return `<svg class="po-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Kalan borç">
+    <path d="${area(x => x.rev + x.inst)}" fill="var(--accent)" opacity=".18"/><path d="${area(x => x.rev)}" fill="var(--crit)" opacity=".35"/>
+    ${yrs.map(([mo, i]) => `<line x1="${X(i)}" x2="${X(i)}" y1="4" y2="${H - 18}" stroke="var(--line)"/><text x="${X(i) + 3}" y="${H - 4}" font-size="11" fill="var(--ink-3)">${mo.slice(0, 4)}</text>`).join('')}
+  </svg>`;
+}
+function payoffCardHtml() {
+  const debts = payoffDebts(), inst = installmentDebts();
+  if (!debts.length && !inst.length) return '';
+  const st = payoffSettings();
+  if (!st.budget) return `<div class="card po-card"><div class="list-head"><h2>Borç kapatma planı</h2></div>
+    <p class="muted small" style="margin:0 6px 10px">Her ay borçlara ne kadar ayırabileceğini yaz; hangi borcu önce kapatacağını, ne zaman borçsuz kalacağını ve ne kadar faiz ödeyeceğini hesaplayayım.</p>
+    <button type="button" class="btn primary" data-act="payoff">Planı oluştur</button></div>`;
+  const r = simulatePayoff(st.budget, st.strategy, st.roll);
+  return `<div class="card po-card"><div class="list-head"><h2>Borç kapatma planı</h2><span>${I18N.lang === 'en' ? `${st.strategy === 'snowball' ? 'Snowball' : 'Avalanche'} · ${money(st.budget)}/mo` : `${st.strategy === 'snowball' ? 'Kartopu' : 'Çığ'} · aylık ${money(st.budget)}`}</span></div>
+    <div class="sumstrip">
+      <div><span class="eyebrow">Kartlar ve hesaplar biter</span><b>${r.revEnd ? monthLabel(r.revEnd) : 'Bitmiyor'}</b></div>
+      <div><span class="eyebrow">Tamamen borçsuz</span><b>${r.freeAt ? monthLabel(r.freeAt) : '–'}</b></div>
+      <div><span class="eyebrow">Ödenecek faiz (tahmini)</span><b>${money(Math.round(r.totalInt))}</b></div>
+    </div>
+    ${r.grows ? '<p class="note-box warn">Bu bütçe faizleri karşılamıyor; borç büyüyor. Planı açıp bütçeyi artır.</p>' : ''}
+    <button type="button" class="btn" data-act="payoff" style="margin-top:10px">Planı aç</button></div>`;
+}
+function payoffSheet() {
+  const st = payoffSettings();
+  let budget = st.budget || payoffMinBudget(), strategy = st.strategy, roll = st.roll;
+  openSheet(`<div class="form po">
+    <div class="sheet-head"><div><h3>Borç kapatma planı</h3><p>Taksitler kendi takviminde ödenir; bu plan faizli bakiyeler (kart, esnek hesap, kişiler) içindir.</p></div>
+      <button type="button" class="icon-btn" data-close aria-label="Kapat">${ICON.close}</button></div>
+    <label class="field"><span>Taksitler dışında her ay borçlara ayırabileceğin tutar</span>
+      <span class="amount-field"><span class="cur">${esc(sym())}</span><input id="po-budget" inputmode="decimal" autocomplete="off" value="${amountInputValue(budget)}"></span>
+      <small>En az önerilen: ${money(payoffMinBudget())} (faizler + anaparanın %3'ü)</small></label>
+    <div class="seg wide" id="po-strat"><button type="button" data-v="avalanche">Çığ<small>yüksek faiz önce</small></button><button type="button" data-v="snowball">Kartopu<small>küçük borç önce</small></button></div>
+    <label class="check"><input type="checkbox" id="po-roll" ${roll ? 'checked' : ''}><span>Biten taksitlerin tutarını borçlara ekle<small>Bir kredi bitince o taksit kadar para bakiyeleri kapatmaya gider.</small></span></label>
+    <div id="po-out"></div>
+    <div class="sheet-actions"><button type="button" class="btn primary block" id="po-save">Planı kaydet</button></div>
+  </div>`, el => {
+    const bIn = $('#po-budget', el); bindAmount(bIn);
+    const draw = () => {
+      $$('#po-strat button', el).forEach(b => b.classList.toggle('on', b.dataset.v === strategy));
+      const b = parseAmount(bIn.value) || 0;
+      const A = simulatePayoff(b, 'avalanche', roll), S = simulatePayoff(b, 'snowball', roll), R = strategy === 'snowball' ? S : A;
+      const extra = Math.max(1000, Math.round(b * 0.1 / 1000) * 1000), E = simulatePayoff(b + extra, strategy, roll);
+      const en = I18N.lang === 'en', FZ = en ? 'interest' : 'faiz';
+      const better = A.totalInt <= S.totalInt ? 'avalanche' : 'snowball';
+      const rows = R.ds.slice().sort((x, y) => (x.end || '9999').localeCompare(y.end || '9999')).map((d, i) => `<li class="po-row">
+          <span class="po-n">${i + 1}</span>
+          <span class="row-text"><b data-noi18n>${esc(d.name)}</b><small>${money(d.start)} · <label class="po-rate">%<input data-rate="${d.id}" inputmode="decimal" value="${trNum(d.r * 100, 2)}" aria-label="Aylık faiz"></label> aylık${d.est ? ' <i class="muted">(tahmini)</i>' : ''}</small></span>
+          <span class="row-amt"><b>${d.end ? monthLabel(d.end) : 'Bitmiyor'}</b><small>${FZ} ${money(Math.round(d.interest))}</small></span></li>`).join('');
+      $('#po-out', el).innerHTML = `
+        ${R.grows ? '<p class="note-box warn">Bu tutar faizleri karşılamıyor; bakiyeler büyüyor. Tutarı artır.</p>' : ''}
+        <div class="sumstrip po-sum">
+          <div><span class="eyebrow">Kartlar ve hesaplar biter</span><b>${R.revEnd ? monthLabel(R.revEnd) : '–'}</b></div>
+          <div><span class="eyebrow">Tamamen borçsuz</span><b>${R.freeAt ? monthLabel(R.freeAt) : '–'}</b></div>
+          <div><span class="eyebrow">Toplam faiz</span><b>${money(Math.round(R.totalInt))}</b></div>
+        </div>
+        ${payoffSvg(R.series)}
+        <p class="po-legend"><i style="background:var(--crit);opacity:.5"></i>Faizli bakiyeler <i style="background:var(--accent);opacity:.3"></i>Kalan taksitler</p>
+        <div class="po-compare">
+          <div class="${better === 'avalanche' ? 'best' : ''}"><b>Çığ</b><span>${A.revEnd ? monthLabel(A.revEnd) : 'Bitmiyor'}</span><small>${FZ} ${money(Math.round(A.totalInt))}</small></div>
+          <div class="${better === 'snowball' ? 'best' : ''}"><b>Kartopu</b><span>${S.revEnd ? monthLabel(S.revEnd) : 'Bitmiyor'}</span><small>${FZ} ${money(Math.round(S.totalInt))}</small></div>
+        </div>
+        ${R.revEnd && E.revEnd ? (() => { const dm = monthDiff(E.revEnd, R.revEnd), sv = money(Math.max(0, Math.round(R.totalInt - E.totalInt))), ex = money(extra);
+          return `<p class="note-box" data-noi18n>${en
+            ? `Putting <b>${ex}</b> more each month ${dm > 0 ? `pays off cards and accounts <b>${dm} month${dm > 1 ? 's' : ''}</b> sooner and ` : ''}saves <b>${sv}</b> in interest.`
+            : `Her ay <b>${ex}</b> fazla ayırırsan ${dm > 0 ? `kartlar ve hesaplar <b>${dm} ay</b> erken biter, ` : ''}<b>${sv}</b> daha az faiz ödersin.`}</p>`; })() : ''}
+        <div class="list-head"><h2>Kapatma sırası</h2><span>faiz oranına dokunup düzeltebilirsin</span></div>
+        <ul class="list po-list">${rows}</ul>`;
+      $$('[data-rate]', el).forEach(inp => inp.addEventListener('change', () => {
+        const d = debtById(inp.dataset.rate), v = parseAmount(inp.value);
+        if (d && Number.isFinite(v) && v >= 0 && v < 100) { d.rate = v; save(); draw(); }
+      }));
+    };
+    draw();
+    let t; bIn.addEventListener('input', () => { clearTimeout(t); t = setTimeout(draw, 250); });
+    $('#po-strat', el).addEventListener('click', e => { const b = e.target.closest('button'); if (b) { strategy = b.dataset.v; draw(); } });
+    $('#po-roll', el).addEventListener('change', e => { roll = e.target.checked; draw(); });
+    $('#po-save', el).addEventListener('click', () => {
+      const b = parseAmount(bIn.value);
+      if (!(b > 0)) { bIn.focus(); return; }
+      state.settings.payoff = { budget: b, strategy, roll };
+      commit('Borç kapatma planı kaydedildi');
+    });
+  });
+}
 function installmentDebts() {
   return state.plans.filter(p => p.dir === 'expense' && p.count).map(p => ({ p, st: planStats(p) })).filter(x => x.st.remaining > 0)
     .sort((a, b) => b.st.remAmt - a.st.remAmt);
@@ -1094,6 +1231,7 @@ function renderBorclar() {
     <div><span class="eyebrow">Kalan taksitlerim</span><b>${money(instAmt)}</b></div>
     <div class="total"><span class="eyebrow">Toplam borcum</span><b>${money(borrowed + instAmt)}</b></div>
   </div></div>
+  ${payoffCardHtml()}
   <div class="toolbar">${segHtml('debtView', { open: 'Devam eden', closed: 'Kapanan', all: 'Tümü' }, ui.debtView)}</div>
   ${state.debts.length ? `<div class="card">
     ${block('lent', 'Alacaklarım', 'bana borçlu olanlar')}
@@ -1235,7 +1373,7 @@ function renderAyarlar() {
         ${ui.user ? '' : '<button type="button" class="btn" data-act="loadDemo">Örnek verileri yükle</button>'}
         <button type="button" class="btn danger" data-act="wipe">Tüm verileri sil</button>
       </div>
-      <p class="muted small" style="margin-top:16px">Moneta 1.9.0 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
+      <p class="muted small" style="margin-top:16px">Moneta 1.10.0 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
       <p class="muted small"><a href="https://hako54.github.io/Gelir-gider/gizlilik.html" target="_blank" rel="noopener">Gizlilik politikası</a> · <a href="https://hako54.github.io/Gelir-gider/destek.html" target="_blank" rel="noopener">Destek</a></p>
     </div>
   </div>`;
@@ -1774,6 +1912,7 @@ function debtSheet(d, draft) {
       <label class="field"><span>Tarih</span><input type="date" id="d-date" value="${v.date || today()}"></label>
       <label class="field"><span>Vade (isteğe bağlı)</span><input type="date" id="d-due" value="${v.due || ''}"><small>Vade günü hatırlatma gelir.</small></label>
     </div>
+    <label class="field" id="d-ratef"><span>Aylık faiz % (isteğe bağlı)</span><input id="d-rate" inputmode="decimal" autocomplete="off" placeholder="ör. 3,5" value="${v.rate != null && v.rate !== '' ? trNum(+v.rate, 2) : ''}"><small>Kart ve esnek hesaplarda borç kapatma planı için kullanılır.</small></label>
     <label class="field"><span>Not</span><input type="text" id="d-note" maxlength="80" placeholder="İsteğe bağlı" value="${esc(v.note || '')}"></label>
     ${edit ? `<div class="field"><span>Geri ödemeler</span>
       ${pays.length ? `<ul class="list">${pays.map(p => `<li class="row" style="padding:2px 0"><span class="row-text"><b>${money(p.amount)}</b><small>${dateLabel(p.date)}</small></span><button type="button" class="btn ghost sm" data-delpay="${p.id}">Sil</button></li>`).join('')}</ul>` : '<p class="muted small" style="margin:0">Henüz geri ödeme yok.</p>'}
@@ -1784,7 +1923,7 @@ function debtSheet(d, draft) {
       <button type="submit" class="btn primary block" style="flex:1">${edit ? 'Kaydet' : 'Borcu ekle'}</button>
     </div></form>`, el => {
     const amt = $('#d-amount', el); bindAmount(amt);
-    const drawDir = () => { $$('#d-dir button', el).forEach(b => b.classList.toggle('on', b.dataset.v === dir)); $('#d-plbl', el).textContent = dir === 'lent' ? 'Kime verdin?' : 'Kimden aldın?'; };
+    const drawDir = () => { $$('#d-dir button', el).forEach(b => b.classList.toggle('on', b.dataset.v === dir)); $('#d-plbl', el).textContent = dir === 'lent' ? 'Kime verdin?' : 'Kimden aldın?'; $('#d-ratef', el).hidden = dir !== 'borrowed'; };
     drawDir();
     $('#d-dir', el).addEventListener('click', e => { const b = e.target.closest('button'); if (b) { dir = b.dataset.v; drawDir(); } });
     if (!v.person) setTimeout(() => $('#d-person', el).focus(), 50);
@@ -1803,7 +1942,9 @@ function debtSheet(d, draft) {
       const date = $('#d-date', el).value || today(), due = $('#d-due', el).value || null;
       if (!person) return fail('Kişinin adını yaz.');
       if (!(amount > 0)) return fail('Tutarı gir.');
-      const obj = { person, dir, amount, date, due, note: $('#d-note', el).value.trim() };
+      const rv = $('#d-rate', el).value.trim(), rate = rv === '' ? null : parseAmount(rv);
+      if (rv !== '' && !(rate >= 0 && rate < 100)) return fail('Faizi yüzde olarak yaz (ör. 3,5).');
+      const obj = { person, dir, amount, date, due, note: $('#d-note', el).value.trim(), rate: dir === 'borrowed' ? rate : null };
       if (edit) { Object.assign(d, obj); commit('Borç güncellendi'); return; }
       const nd = { id: uid(), payments: [], createdAt: Date.now(), ...obj };
       state.debts.push(nd);
@@ -2944,6 +3085,7 @@ const actions = {
   delAccount: () => deleteAccount(),
   syncNow: () => syncNow(true).then(ok => ok && toast('Eşitlendi.')),
   editName: () => nameSheet(),
+  payoff: () => payoffSheet(),
   toggleBio: () => setBio(!ui.bio?.on).then(() => refreshBio()),
   tab: a => setTab(a.dataset.tab === 'home' ? homeTab() : a.dataset.tab),
   add: () => txSheet(),

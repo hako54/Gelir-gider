@@ -621,3 +621,27 @@ html, body { max-width: 100%; overflow-x: clip; }
 .sub-head span { color: var(--ink-3); font-size: 12.5px; text-align: right; }
 .plan-group { margin-top: 14px; }
 .plan-group > .sub-head { border-top: 0; padding-top: 0; margin: 0 4px 8px; }
+
+/* borç kapatma planı */
+.po-card .sumstrip { margin-top: 4px; }
+.note-box.warn { background: var(--crit-soft); color: var(--crit); }
+#po-strat button { display: grid; line-height: 1.2; }
+#po-strat small { font-size: 11px; color: var(--ink-3); font-weight: 600; }
+.po-sum { margin: 6px 0 8px; }
+.po-chart { width: 100%; height: 150px; display: block; }
+.po-legend { display: flex; gap: 6px 14px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--ink-3); margin: 4px 2px 10px; }
+.po-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: -8px; }
+.po-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.po-compare > div { border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; display: grid; }
+.po-compare > div.best { border-color: var(--good); background: var(--good-soft); }
+.po-compare > div.best b::after { content: " ✓ daha ucuz"; color: var(--good); font-size: 12px; }
+html[lang="en"] .po-compare > div.best b::after { content: " ✓ cheaper"; }
+.po-compare span { font-weight: 700; }
+.po-compare small { color: var(--ink-3); }
+.po-row { display: flex; align-items: center; gap: 10px; padding: 8px 2px; border-bottom: 1px solid var(--line); }
+.po-n { flex: none; width: 24px; height: 24px; border-radius: 999px; background: var(--surface-2); display: grid; place-items: center; font-weight: 700; font-size: 12px; }
+.po-row .row-text { flex: 1; min-width: 0; }
+.po-row .row-amt { text-align: right; display: grid; }
+.po-row .row-amt small { color: var(--ink-3); font-size: 11.5px; }
+.po-rate input { width: 52px; padding: 2px 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 16px; }
+.po .list-head { flex-wrap: wrap; gap: 2px 10px; } .po .list-head span { font-size: 12px; }
