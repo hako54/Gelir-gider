@@ -115,6 +115,44 @@ async function fxRate(from, to, date) {
   const near = Object.entries(c).filter(([k]) => k.startsWith(`${from}${to}|`)).sort((a, b) => Math.abs(Date.parse(a[0].slice(7)) - Date.parse(date)) - Math.abs(Date.parse(b[0].slice(7)) - Date.parse(date)))[0];
   return near ? { ...near[1], src: 'old' } : null;
 }
+/* ---- ana sayfadaki günlük kurlar: { base, at, date, rates: { USD: { now, prev } } } ---- */
+const FX_SHOW = ['USD', 'EUR', 'GBP'];
+let fxDayBusy = false;
+function fxDay() { try { return JSON.parse(localStorage.getItem('moneta.fxday')) || null; } catch { return null; } }
+async function loadFxDay(force) {
+  const base = baseCur(), old = fxDay();
+  if (fxDayBusy || (!force && old && old.base === base && Date.now() - old.at < 3 * 3600e3)) return;
+  fxDayBusy = true;
+  const syms = FX_SHOW.filter(c => c !== base), start = ymd(new Date(Date.now() - 8 * 864e5));
+  let out = null;
+  try {
+    const j = await fxJson(`https://api.frankfurter.dev/v1/${start}..?base=${base}&symbols=${syms.join(',')}`);
+    const days = Object.keys(j.rates || {}).sort(), a = j.rates[days[days.length - 1]], b = j.rates[days[days.length - 2]] || a;
+    out = { base, at: Date.now(), date: days[days.length - 1], rates: Object.fromEntries(syms.filter(c => a[c]).map(c => [c, { now: 1 / a[c], prev: 1 / b[c] }])) };
+  } catch {
+    try {
+      const rates = {};
+      for (const c of syms) { const j = await fxJson(`https://open.er-api.com/v6/latest/${c}`); if (j.rates?.[base]) rates[c] = { now: +j.rates[base], prev: null }; }
+      if (Object.keys(rates).length) out = { base, at: Date.now(), date: today(), rates };
+    } catch { /* çevrimdışı: eski veri kalır */ }
+  }
+  fxDayBusy = false;
+  if (out) {
+    try { localStorage.setItem('moneta.fxday', JSON.stringify(out)); } catch { /* yoksay */ }
+    document.querySelectorAll('.fx-strip').forEach(el => { el.outerHTML = fxStripHtml(); });
+  }
+}
+function fxStripHtml() {
+  if (state.settings.hideFx) return '';
+  const d = fxDay();
+  setTimeout(() => loadFxDay(), 0);
+  if (!d || d.base !== baseCur() || !Object.keys(d.rates).length) return '<div class="fx-strip" aria-busy="true"></div>';
+  const en = I18N.lang === 'en';
+  return `<div class="fx-strip" data-noi18n>${Object.entries(d.rates).map(([c, r]) => {
+    const ch = r.prev ? (r.now - r.prev) / r.prev * 100 : null;
+    return `<div class="fx-item"><span class="fx-c">${SYMBOL[c] || c} ${c}</span><b>${sym()}${fmtRate(r.now)}</b>${ch == null ? '' : `<small class="${ch > 0.005 ? 'up' : ch < -0.005 ? 'down' : ''}">${ch > 0.005 ? '▲' : ch < -0.005 ? '▼' : '='} ${en ? trNum(Math.abs(ch), 2) + '%' : '%' + trNum(Math.abs(ch), 2)}</small>`}</div>`;
+  }).join('')}<span class="fx-date">${dateShort(d.date)}${en ? ' rates' : ' kuru'}</span></div>`;
+}
 // Söylenen/yazılan metinde para birimi: "$50", "50 dolar", "20 euro", "10 sterlin", "£10", "30 pounds"
 const FX_WORDS = [
   ['USD', /(?<!\p{L})(?:dolar\p{L}*|dollars?|bucks|usd)(?!\p{L})/iu], ['EUR', /(?<!\p{L})(?:euro\p{L}*|avro\p{L}*|eur)(?!\p{L})/iu],
@@ -642,7 +680,7 @@ function renderAna() {
       <div class="hero-val">${money(dueSum)}</div>
       <div class="hero-sub"><span>${dueOpen.length} ödeme bekliyor · gelir ve giderlerini ekledikçe kalan tutar burada hesaplanır</span></div>
     </div>`;
-  el.innerHTML = `${lateAlertHtml()}${hero}
+  el.innerHTML = `${lateAlertHtml()}${hero}${fxStripHtml()}
     <div class="big-add">
       <button type="button" class="big-btn inc" data-act="addType" data-type="income"><span>+</span>Gelir ekle</button>
       <button type="button" class="big-btn exp" data-act="addType" data-type="expense"><span>−</span>Gider ekle</button>
@@ -690,6 +728,7 @@ function renderOzet() {
     <div><div class="eyebrow">Genel durum</div><h1>Paranın nereye gittiğini gör.</h1>
       <p>Gelir ve giderlerini günlük, haftalık, aylık ya da yıllık izle.</p></div>
   </div>
+  ${fxStripHtml()}
   <div class="card">
     <div class="toolbar">
       ${segHtml('period', { day: 'Günlük', week: 'Haftalık', month: 'Aylık', year: 'Yıllık' }, ui.period)}
@@ -1365,6 +1404,8 @@ function renderAyarlar() {
         <select id="s-simple" data-change="s-simple"><option value="1" ${s.simple ? 'selected' : ''}>Sade</option><option value="0" ${s.simple ? '' : 'selected'}>Ayrıntılı</option></select></div>
       <div class="setting"><div><b>Tutarları gizle</b><p>Yanındakiler görmesin diye tutarlar **** olarak görünür. Üstteki göz düğmesiyle tek dokunuşta açıp kapatabilirsin.</p></div>
         <select id="s-hide" data-change="s-hide">${Object.entries({ none: 'Kapalı', income: 'Maaş ve gelirler', all: 'Tüm tutarlar' }).map(([k, v]) => `<option value="${k}" ${k === (s.hide || 'none') ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div class="setting"><div><b>Günlük kurlar</b><p>Ana sayfada dolar, euro ve sterlinin günlük kuru.</p></div>
+        <select id="s-fx" data-change="s-fx"><option value="1" ${s.hideFx ? '' : 'selected'}>Göster</option><option value="0" ${s.hideFx ? 'selected' : ''}>Gizle</option></select></div>
       <div class="setting"><div><b>Yaklaşan ödeme uyarısı</b><p>Son ödeme gününe bu kadar gün kala “Yaklaşıyor” olarak işaretlenir.</p></div>
         <select id="s-remind" data-change="s-remind">${[1, 2, 3, 5, 7, 10, 14].map(n => `<option value="${n}" ${n === +s.remindDays ? 'selected' : ''}>${n} gün önce</option>`).join('')}</select></div>
       <div class="setting"><div><b>Ödeme hatırlatmaları</b><p>${isNative ? 'Son ödeme gününde ve yukarıdaki süre kadar önce bildirim gönderilir.' : 'Bildirimler Android ve iOS uygulamasında çalışır.'}</p></div>
@@ -3217,6 +3258,7 @@ document.addEventListener('change', e => {
   else if (id === 's-theme') { state.settings.theme = v; applyTheme(); save(); }
   else if (id === 's-lang') I18N.setLang(v);
   else if (id === 's-remind') { state.settings.remindDays = +v; save(); }
+  else if (id === 's-fx') { state.settings.hideFx = v === '0'; save(); }
   else if (id === 's-simple') { state.settings.simple = v === '1'; save(); }
   else if (id === 's-hide') { state.settings.hide = v; if (v !== 'none') state.settings.hideLevel = v; save(); }
   else if (id === 's-hour') { state.settings.notifyHour = +v; save(); }
