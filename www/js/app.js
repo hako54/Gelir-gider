@@ -734,7 +734,7 @@ function renderOzet() {
       ${categoryHtml(r)}
     </div>
     <div class="card">
-      <div class="card-head"><div><h2>Önümüzdeki 6 ay</h2><p>Düzenli gelir ve ödeme planlarına göre tahmin</p></div></div>
+      <div class="card-head"><div><h2>Nakit akışı</h2><p>Gelirler, taksitler, faturalar ve ortalama harcamana göre önümüzdeki aylar</p></div></div>
       ${forecastHtml()}
     </div>
   </div>`;
@@ -862,18 +862,40 @@ function categoryHtml(r) {
     <span class="lbl">${esc(c)}</span><span class="val num">${money(v, { inc: type === 'income' })}<small>%${trNum(v / total * 100, 0)}</small></span>
     <span class="track"><span class="fill" style="width:${Math.max(1.5, v / max * 100).toFixed(1)}%"></span></span></button></li>`).join('')}</ul>`;
 }
-function forecastHtml() {
-  if (!state.plans.length) return `<div class="empty"><b>Tahmin için plan gerekli</b>Maaşını ve düzenli ödemelerini eklediğinde önümüzdeki ayların dengesi burada görünür.</div>`;
+// Nakit akışı: plan gelir/giderleri + son 3 tam ayın plan dışı harcama ortalaması + borç kapatma bütçesi
+function cashflowRows(n) {
   const cm = thisMonth(), rows = [];
-  for (let k = 0; k < 6; k++) {
+  let spend = 0;
+  for (let k = 1; k <= 3; k++) {
+    const m = addMonths(cm, -k);
+    for (const t of state.transactions) if (t.type === 'expense' && !t.planId && t.date.startsWith(m)) spend += t.amount;
+  }
+  spend = Math.round(spend / 3);
+  const st = payoffSettings(), po = st.budget ? simulatePayoff(st.budget, st.strategy, st.roll) : null;
+  let cum = 0;
+  for (let k = 0; k < n; k++) {
     const m = addMonths(cm, k);
     let inc = 0, exp = 0;
-    for (const o of occsInMonth(m)) { if (o.status === 'skipped') continue; if (o.plan.dir === 'income') inc += o.amount; else exp += o.amount; }
-    rows.push({ m, inc, exp });
+    for (const o of occsInMonth(m)) { if (o.status === 'skipped' || (k === 0 && isDone(o))) continue; if (o.plan.dir === 'income') inc += o.amount; else exp += o.amount; }
+    const daily = k === 0 ? Math.round(spend * Math.max(0, daysIn(...m.split('-').map(Number)) - new Date().getDate() + 1) / daysIn(...m.split('-').map(Number))) : spend;
+    const pay = po && k > 0 && (!po.revEnd || m <= po.revEnd) ? st.budget : 0;
+    const net = inc - exp - daily - pay;
+    cum += net;
+    rows.push({ m, inc, exp, daily, pay, net, cum });
   }
-  return `<div class="scroll-x"><table class="tbl"><thead><tr><th>Ay</th><th>Gelir</th><th>Ödemeler</th><th>Kalan</th></tr></thead><tbody>
-    ${rows.map(r => `<tr><td>${monthLabel(r.m)}</td><td>${money(r.inc, { inc: true })}</td><td>${money(r.exp)}</td><td class="${r.inc - r.exp < 0 ? 'neg' : 'pos'}">${money(r.inc - r.exp, { sign: true, inc: true })}</td></tr>`).join('')}
-  </tbody></table></div><p class="muted small" style="margin:10px 0 0">Değişken tutarlı faturalar (≈) son girilen tutarla hesaplanır.</p>`;
+  return { rows, spend, hasIncome: state.plans.some(p => p.dir === 'income'), hasPo: !!po };
+}
+function forecastHtml() {
+  if (!state.plans.length) return `<div class="empty"><b>Tahmin için plan gerekli</b>Maaşını ve düzenli ödemelerini eklediğinde önümüzdeki ayların dengesi burada görünür.</div>`;
+  const n = ui.fcN || 6, { rows, spend, hasIncome, hasPo } = cashflowRows(n);
+  const neg = rows.filter(r => r.net < 0), en = I18N.lang === 'en';
+  const msg = !hasIncome ? `<p class="note-box warn">${en ? 'No regular income is entered, so every month shows a deficit. Add your salary as an income plan.' : 'Düzenli gelir girilmemiş; bu yüzden her ay açık görünüyor. Maaşını gelir planı olarak ekle.'} <button type="button" class="linkbtn" data-act="newIncome">${en ? 'Add income' : 'Gelir ekle'}</button></p>`
+    : neg.length ? `<p class="note-box warn" data-noi18n>${en ? `${neg.length} of the next ${n} months run a deficit; the first is <b>${monthLabel(neg[0].m)}</b> (${money(neg[0].net, { sign: true })}).` : `Önümüzdeki ${n} ayın <b>${neg.length}</b> tanesinde açık var; ilki <b>${monthLabel(neg[0].m)}</b> (${money(neg[0].net, { sign: true })}).`}</p>`
+    : `<p class="note-box" data-noi18n>${en ? `No deficit in the next ${n} months. Expected savings: <b>${money(rows[rows.length - 1].cum)}</b>.` : `Önümüzdeki ${n} ayda açık görünmüyor. Beklenen birikim: <b>${money(rows[rows.length - 1].cum)}</b>.`}</p>`;
+  return `${segHtml('fcN', { 6: '6 ay', 12: '12 ay' }, String(n))}${msg}
+  <div class="scroll-x"><table class="tbl fc"><thead><tr><th>Ay</th><th>Gelir</th><th>Ödemeler</th><th>Harcama</th>${hasPo ? '<th>Borç planı</th>' : ''}<th>Kalan</th><th>Birikimli</th></tr></thead><tbody>
+    ${rows.map(r => `<tr class="${r.net < 0 ? 'fc-neg' : ''}"><td>${monShort(r.m)}</td><td>${money(r.inc, { inc: true })}</td><td>${money(r.exp)}</td><td>${money(r.daily)}</td>${hasPo ? `<td>${money(r.pay)}</td>` : ''}<td class="${r.net < 0 ? 'neg' : 'pos'}">${money(r.net, { sign: true, inc: true })}</td><td class="${r.cum < 0 ? 'neg' : ''}">${money(r.cum, { sign: true, inc: true })}</td></tr>`).join('')}
+  </tbody></table></div><p class="muted small" style="margin:10px 0 0" data-noi18n>${en ? `Spending: average of non-plan expenses over the last 3 months (${money(spend)}/mo). This month counts only unpaid items and the remaining days. Variable bills (≈) use the last amount.` : `Harcama: son 3 ayın plan dışı giderlerinin ortalaması (${money(spend)}/ay). Bu ay için yalnızca ödenmemiş kalemler ve kalan günler sayılır. Değişken faturalar (≈) son tutarla hesaplanır.`}</p>`;
 }
 
 /* ================= ÖDEMELER ================= */
@@ -3125,6 +3147,8 @@ const actions = {
     if (o.estimated) occSheet(o.key); else markPaid(o, o.amount, today(), '');
   },
   newPlan: () => planSheet(),
+  newIncome: () => { planSheet(); setTimeout(() => $('#p-dir [data-v=income]')?.click(), 0); },
+  fcN: a => { ui.fcN = +a.dataset.v; render(); },
   editPlan: a => { const p = planById(a.dataset.id); if (p) planSheet(p); },
   editTx: a => { const t = state.transactions.find(x => x.id === a.dataset.id); if (t) txSheet(t); },
   txScope: a => { ui.txScope = a.dataset.v; render(); },
