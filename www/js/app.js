@@ -196,8 +196,8 @@ const isNative = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
 const plugin = name => (isNative && Cap.registerPlugin ? Cap.registerPlugin(name) : null);
 const Prefs = plugin('Preferences'), Notif = plugin('LocalNotifications'), AppP = plugin('App');
 const FS = plugin('Filesystem'), ShareP = plugin('Share');
-// iOS ana ekran widget'ı için yerel köprü (ios/App/App/WidgetBridgePlugin.swift)
-const WidgetP = isNative && Cap.getPlatform && Cap.getPlatform() === 'ios' ? plugin('WidgetBridge') : null;
+// Ana ekran widget'ı için yerel köprü (ios/App/App/WidgetBridgePlugin.swift, android/.../WidgetBridgePlugin.java)
+const WidgetP = isNative ? plugin('WidgetBridge') : null;
 // Fiş/fatura yazıları cihaz üzerinde okunur: iOS'ta Apple Vision (ios/App/App/ReceiptOCRPlugin.swift),
 // Android'de Google ML Kit (android/.../ReceiptOCRPlugin.java). Web'de Tesseract.js kullanılır.
 const OcrP = isNative ? plugin('ReceiptOCR') : null;
