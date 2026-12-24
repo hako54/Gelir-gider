@@ -690,6 +690,7 @@ function renderAna() {
       <button type="button" class="say-hint scan-btn" data-act="scan">${ICON.camera}<span>Fiş / fatura</span></button>
     </div>
     ${startCardHtml()}
+    ${budgetHtml(true)}
     <div class="card">
       <div class="list-head"><h2>Yaklaşan ödemeler</h2><button type="button" class="linkbtn" data-act="tab" data-tab="odemeler">Tümü ›</button></div>
       ${payAttentionHtml(4)}${extraAttentionHtml(2, 3)}
@@ -772,6 +773,7 @@ function renderOzet() {
         ${ui.cat !== 'all' ? `<button type="button" class="btn ghost sm" data-act="clearCat">Filtreyi kaldır</button>` : ''}</div>
       ${categoryHtml(r)}
     </div>
+    ${budgetHtml(false)}
     <div class="card">
       <div class="card-head"><div><h2>Nakit akışı</h2><p>Gelirler, taksitler, faturalar ve ortalama harcamana göre önümüzdeki aylar</p></div></div>
       ${forecastHtml()}
@@ -888,6 +890,67 @@ function payAttentionHtml(max = 7) {
   const total = items.filter(o => o.plan.dir === 'expense').reduce((s, o) => s + o.amount, 0);
   return `<ul class="list">${shown.map(o => occRow(o, { showMonth: o.month !== cm && o.due < t0 })).join('')}</ul>
     <p class="muted small" style="margin:10px 6px 0">${items.length > shown.length ? `+${items.length - shown.length} ödeme daha · ` : ''}Toplam ödenecek: <b>${money(total)}</b></p>`;
+}
+/* ---- kategori bütçeleri: state.settings.budgets = { Market: 8000, ... } (aylık, gider kategorileri) ---- */
+const budgets = () => state.settings.budgets || {};
+function catSpent(cat, m) {
+  let s = 0;
+  for (const t of state.transactions) if (t.type === 'expense' && t.category === cat && t.date.startsWith(m)) s += t.amount;
+  return s;
+}
+function budgetRows(m) {
+  return Object.entries(budgets()).filter(([, v]) => v > 0).map(([cat, lim]) => { const sp = catSpent(cat, m); return { cat, lim, sp, p: sp / lim }; })
+    .sort((a, b) => b.p - a.p);
+}
+// Kayıt eklendikten sonra uyarı: %80'i geçince ve bütçe aşılınca
+function budgetNote(t, before) {
+  if (t.type !== 'expense') return '';
+  const lim = budgets()[t.category];
+  if (!(lim > 0)) return '';
+  const sp = catSpent(t.category, t.date.slice(0, 7)), en = I18N.lang === 'en', cn = I18N.t(t.category);
+  if (sp > lim && before <= lim) return en ? ` · ${cn} budget exceeded by ${money(sp - lim)}` : ` · ${cn} bütçesi ${money(sp - lim)} aşıldı`;
+  if (sp > lim) return en ? ` · ${cn} is over budget` : ` · ${cn} bütçesinin üzerindesin`;
+  if (sp >= lim * 0.8) return en ? ` · ${Math.round(sp / lim * 100)}% of ${cn} budget used` : ` · ${cn} bütçesinin %${Math.round(sp / lim * 100)}'i kullanıldı`;
+  return '';
+}
+function budgetHtml(compact) {
+  const m = thisMonth(), rows = budgetRows(m), en = I18N.lang === 'en';
+  if (!rows.length) return compact ? '' : `<div class="card"><div class="list-head"><h2>Aylık bütçeler</h2></div>
+    <p class="muted small" style="margin:0 6px 10px">Market, yeme-içme gibi kategorilere aylık sınır koy; yaklaşınca ve aşınca uyarayım.</p>
+    <button type="button" class="btn" data-act="budgets">Bütçe belirle</button></div>`;
+  const day = new Date().getDate(), dim = daysIn(...m.split('-').map(Number));
+  const list = (compact ? rows.slice(0, 4) : rows).map(r => {
+    const tone = r.p > 1 ? 'over' : r.p >= 0.8 ? 'warn' : 'ok';
+    const left = r.lim - r.sp, pace = r.sp / day * dim;
+    const sub = left < 0 ? (en ? `${money(-left)} over` : `${money(-left)} aşıldı`)
+      : (en ? `${money(left)} left` : `${money(left)} kaldı`) + (pace > r.lim * 1.05 && day < dim ? (en ? ` · on pace for ${money(Math.round(pace))}` : ` · bu gidişle ${money(Math.round(pace))}`) : '');
+    return `<li class="bud ${tone}"><button type="button" data-act="budgetCat" data-v="${esc(r.cat)}">
+      <span class="bud-top"><b>${esc(r.cat)}</b><span class="num">${money(r.sp)} <small>/ ${money(r.lim)}</small></span></span>
+      <span class="track"><span class="fill" style="width:${Math.min(100, Math.max(1.5, r.p * 100)).toFixed(1)}%"></span></span>
+      <small class="bud-sub" data-noi18n>${sub}</small></button></li>`;
+  }).join('');
+  return `<div class="card"><div class="list-head"><h2>Aylık bütçeler</h2><button type="button" class="linkbtn" data-act="budgets">Düzenle</button></div>
+    <ul class="buds">${list}</ul></div>`;
+}
+function budgetSheet() {
+  const cats = state.categories.expense, b = budgets(), m = thisMonth();
+  // öneri: son 3 tam ayın ortalaması
+  const avg = c => { let s2 = 0; for (let k = 1; k <= 3; k++) s2 += catSpent(c, addMonths(m, -k)); return Math.round(s2 / 3 / 100) * 100; };
+  openSheet(`<form class="form" id="budForm" novalidate>
+    <div class="sheet-head"><div><h3>Aylık bütçeler</h3><p>Boş bırakılan kategori için bütçe tutulmaz. Gri sayı son 3 ayın ortalaması.</p></div>
+      <button type="button" class="icon-btn" data-close aria-label="Kapat">${ICON.close}</button></div>
+    <div class="bud-form">${cats.map(c => { const a = avg(c); return `<label class="bud-in"><span>${esc(c)}</span>
+      <span class="amount-field sm"><span class="cur">${esc(sym())}</span><input inputmode="decimal" autocomplete="off" data-cat="${esc(c)}" placeholder="${a ? amountInputValue(a) : '0'}" value="${b[c] ? amountInputValue(b[c]) : ''}"></span></label>`; }).join('')}</div>
+    <div class="sheet-actions"><button type="submit" class="btn primary block">Kaydet</button></div></form>`, el => {
+    $$('[data-cat]', el).forEach(i => bindAmount(i));
+    $('#budForm', el).addEventListener('submit', e => {
+      e.preventDefault();
+      const out = {};
+      $$('[data-cat]', el).forEach(i => { const v = parseAmount(i.value); if (v > 0) out[i.dataset.cat] = v; });
+      state.settings.budgets = out;
+      commit(Object.keys(out).length ? 'Bütçeler kaydedildi' : 'Bütçeler kaldırıldı');
+    });
+  });
 }
 function categoryHtml(r) {
   const type = ui.type === 'income' ? 'income' : 'expense';
@@ -1674,8 +1737,9 @@ function txSheet(tx, draft) {
         state.plans.push(p);
         Object.assign(t, { planId: p.id, period: date.slice(0, 7), note: note || cat });
       }
+      const before = t.type === 'expense' ? catSpent(t.category, t.date.slice(0, 7)) : 0;
       state.transactions.push(t);
-      commit('Kaydedildi', 'Geri al', () => { state.transactions = state.transactions.filter(x => x.id !== t.id); if (t.planId) state.plans = state.plans.filter(p => p.id !== t.planId); commit('Geri alındı'); });
+      commit(I18N.t('Kaydedildi') + budgetNote(t, before), 'Geri al', () => { state.transactions = state.transactions.filter(x => x.id !== t.id); if (t.planId) state.plans = state.plans.filter(p => p.id !== t.planId); commit('Geri alındı'); });
     });
   });
 }
@@ -3149,6 +3213,8 @@ const actions = {
   syncNow: () => syncNow(true).then(ok => ok && toast('Eşitlendi.')),
   editName: () => nameSheet(),
   payoff: () => payoffSheet(),
+  budgets: () => budgetSheet(),
+  budgetCat: a => { ui.txType = 'expense'; ui.txCat = a.dataset.v; ui.txScope = 'month'; ui.txMonth = thisMonth(); location.hash = 'kayitlar'; },
   toggleBio: () => setBio(!ui.bio?.on).then(() => refreshBio()),
   tab: a => setTab(a.dataset.tab === 'home' ? homeTab() : a.dataset.tab),
   add: () => txSheet(),

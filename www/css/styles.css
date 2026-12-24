@@ -657,3 +657,20 @@ html[lang="en"] .po-compare > div.best b::after { content: " ✓ cheaper"; }
 .fx-item small.up { color: var(--crit); }
 .fx-item small.down { color: var(--good); }
 .fx-date { flex-basis: 100%; font-size: 11px; color: var(--ink-3); margin: -2px 2px 0; }
+
+/* bütçeler */
+.buds { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.bud button { all: unset; box-sizing: border-box; width: 100%; display: grid; gap: 5px; padding: 8px 4px; cursor: pointer; border-radius: 10px; }
+.bud button:hover { background: var(--surface-2); }
+.bud-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.bud-top .num small { color: var(--ink-3); font-weight: 600; }
+.bud .track { height: 8px; border-radius: 99px; background: var(--surface-2); overflow: hidden; display: block; }
+.bud .fill { display: block; height: 100%; border-radius: 99px; background: var(--good); }
+.bud.warn .fill { background: #e39b14; }
+.bud.over .fill { background: var(--crit); }
+.bud-sub { color: var(--ink-3); font-size: 12px; }
+.bud.over .bud-sub { color: var(--crit); font-weight: 700; }
+.bud-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.bud-in { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
+.amount-field.sm { padding: 6px 10px; }
+.amount-field.sm input { font-size: 16px; }
