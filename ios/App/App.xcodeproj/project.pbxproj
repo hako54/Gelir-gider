@@ -26,6 +26,8 @@
 		E695E07B712ED085E3EE5F18 /* WidgetBridgePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2F12367046D5E083F4ECE75 /* WidgetBridgePlugin.swift */; };
 		A1B2C3D4E5F6A7B8C9D0E1F2 /* BiometricPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E2D3C4B5A6F7E8D9C0B1A2 /* BiometricPlugin.swift */; };
 		B7C1D2E3F4A5B6C7D8E9F0A2 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = B7C1D2E3F4A5B6C7D8E9F0A1 /* InfoPlist.strings */; };
+		C4D5E6F7A8B9C0D1E2F3A4B2 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = C4D5E6F7A8B9C0D1E2F3A4B1 /* PrivacyInfo.xcprivacy */; };
+		C4D5E6F7A8B9C0D1E2F3A4B4 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = C4D5E6F7A8B9C0D1E2F3A4B3 /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -78,6 +80,8 @@
 		F1E2D3C4B5A6F7E8D9C0B1A2 /* BiometricPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BiometricPlugin.swift; sourceTree = "<group>"; };
 		B7C1D2E3F4A5B6C7D8E9F0A3 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		B7C1D2E3F4A5B6C7D8E9F0A4 /* tr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = tr; path = tr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		C4D5E6F7A8B9C0D1E2F3A4B1 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		C4D5E6F7A8B9C0D1E2F3A4B3 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -140,6 +144,7 @@
 				40E7C7AAEFBE77F82FA3055B /* App.entitlements */,
 				E06F830DB6E4CEE372B69FFA /* ReceiptOCRPlugin.swift */,
 				F1E2D3C4B5A6F7E8D9C0B1A2 /* BiometricPlugin.swift */,
+				C4D5E6F7A8B9C0D1E2F3A4B1 /* PrivacyInfo.xcprivacy */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -160,6 +165,7 @@
 				155C8926D729F1DC431064A3 /* MonetaWidget.swift */,
 				A7882C13876B6BCEC2EB3608 /* Info.plist */,
 				D37719A4921BB3A21A14EC74 /* MonetaWidget.entitlements */,
+				C4D5E6F7A8B9C0D1E2F3A4B3 /* PrivacyInfo.xcprivacy */,
 			);
 			name = MonetaWidget;
 			path = MonetaWidget;
@@ -259,6 +265,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C4D5E6F7A8B9C0D1E2F3A4B4 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -273,6 +280,7 @@
 				50379B232058CBB4000EE86E /* capacitor.config.json in Resources */,
 				504EC30D1FED79650016851F /* Main.storyboard in Resources */,
 				2FAD9763203C412B000D30F8 /* config.xml in Resources */,
+				C4D5E6F7A8B9C0D1E2F3A4B2 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
