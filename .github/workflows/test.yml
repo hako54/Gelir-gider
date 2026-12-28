@@ -1,0 +1,29 @@
+name: Testler
+
+# Her gönderimde www/ uygulamasını gerçek tarayıcıda (Chromium) dener. Yerelde: npm test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Tarayıcıyı kur
+        run: npx playwright install --with-deps chromium
+      - run: npm test
