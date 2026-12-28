@@ -10,6 +10,10 @@ Kişisel harcama takibi uygulaması (eski adı: Kasa Defteri). Gelir, gider ve d
 cd www && python3 -m http.server 8080   # http://localhost:8080
 ```
 
+## Test
+
+`npm test` uygulamayı gerçek tarayıcıda dener (`tests/`). Aynı testler her gönderimde GitHub'da da çalışır. Bulunan her hata için bir test eklenir; test verileri uydurmadır.
+
 ## Özellikler
 
 - **Sade görünüm (varsayılan):** tek ana ekran: bu ayın kalanı, büyük "Gelir ekle / Gider ekle" düğmeleri, yaklaşan ödemeler, son kayıtlar. Alt menüde yalnızca Ana sayfa, Ödemeler, Ayarlar; Borçlar, Kayıtlar ve grafikler ana sayfadaki bağlantılarla açılır. Ayarlar → Görünüm → Ayrıntılı ile tüm sekmeler geri gelir.

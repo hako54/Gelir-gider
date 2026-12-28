@@ -14,7 +14,7 @@
     // ---- genel / gezinme
     'Ana sayfa': 'Home', '‹ Ana sayfa': '‹ Home', 'Özet': 'Summary', 'Ödemeler': 'Payments', 'Borçlar': 'Debts', 'Kayıtlar': 'Records', 'Ayarlar': 'Settings',
     'Tercihler': 'Preferences', 'Yeni kayıt': 'New record', 'Yeni kayıt ekle': 'Add new record', 'Moneta – Harcama Takibi': 'Moneta – Expense Tracker',
-    'Kaydet': 'Save', 'Vazgeç': 'Cancel', 'Sil': 'Delete', 'Düzenle': 'Edit', 'Ekle': 'Add', 'Kaldır': 'Remove', 'Devam': 'Continue', 'Onayla': 'Confirm',
+    'Kaydet': 'Save', 'Vazgeç': 'Cancel', 'Sil': 'Delete', 'Düzenle': 'Edit', 'Ekle': 'Add', 'Kaldır': 'Remove', 'Yeni gelir kategorisi': 'New income category', 'Yeni gider kategorisi': 'New expense category', 'Devam': 'Continue', 'Onayla': 'Confirm',
     'Geri al': 'Undo', 'Geri alındı': 'Undone', 'Kopyala': 'Copy', 'Tümü': 'All', 'Tümü ›': 'All ›', 'Hepsi': 'All', 'Önceki': 'Previous', 'Sonraki': 'Next', 'Sonraki:': 'Next:',
     'Bugün': 'Today', 'Dün': 'Yesterday', 'Yarın': 'Tomorrow', 'bugün': 'today', 'dün': 'yesterday', 'yarın': 'tomorrow', 'evet': 'yes', 'hayır': 'no',
     'Tarih': 'Date', 'Tutar': 'Amount', 'Not': 'Note', 'Kategori': 'Category', 'Kategoriler': 'Categories', 'Tür': 'Type', 'Ad': 'Name', 'Kişi': 'Person', 'Saat': 'Time',

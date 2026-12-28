@@ -209,7 +209,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid color-mix(in srgb
 .catbars .val { font-weight: 700; }
 .catbars .val small { color: var(--ink-3); font-weight: 600; margin-left: 6px; }
 .catbars .track { grid-column: 1 / -1; height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
-.catbars .fill { height: 100%; border-radius: 4px; background: var(--exp); }
+.catbars .fill { display: block; height: 100%; border-radius: 4px; background: var(--exp); }
 .catbars.income .fill { background: var(--inc); }
 
 /* ---------- satır listeleri ---------- */
@@ -405,6 +405,8 @@ textarea { min-height: 120px; font-family: ui-monospace, SFMono-Regular, Menlo, 
   .row2 { grid-template-columns: minmax(0, 1fr); }
   .period-nav strong { min-width: 0; }
 }
+/* çok dar ekranda ad sığsın diye satır başındaki harf kutusu gizlenir */
+@media (max-width: 350px) { .row-main .mono { display: none; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
 /* ---------- mobil uygulama (Capacitor) ---------- */
@@ -511,6 +513,7 @@ html.simple[data-tab="ana"] .fab { display: none; }
   flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
   background: var(--crit); color: #fff; font: 800 20px/1 var(--font-display);
 }
+.alert-late > span:not(.bang) { min-width: 0; overflow-wrap: anywhere; }
 .alert-late b { display: block; color: var(--crit); }
 .alert-late small { color: var(--ink-2); font-size: 13px; }
 .alert-late i { margin-left: auto; font-style: normal; font-size: 22px; color: var(--crit); }

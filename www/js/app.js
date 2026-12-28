@@ -137,6 +137,7 @@ async function loadFxDay(force) {
     } catch { /* çevrimdışı: eski veri kalır */ }
   }
   fxDayBusy = false;
+  if (!out && !fxDay()) document.querySelectorAll('.fx-strip').forEach(el => { el.hidden = true; }); // kur yoksa boşluk kalmasın
   if (out) {
     try { localStorage.setItem('moneta.fxday', JSON.stringify(out)); } catch { /* yoksay */ }
     document.querySelectorAll('.fx-strip').forEach(el => { el.outerHTML = fxStripHtml(); });
@@ -1122,7 +1123,7 @@ function plansHtml() {
     if (!finished) { if (p.dir === 'income') monthlyInc += perMonth; else monthlyExp += perMonth; }
     const sched = `${FREQS[p.freq] || 'Her ay'}, ayın ${p.dueDay}. günü`;
     const left = p.count
-      ? `<div><span>Kalan</span><b>${s.remaining} taksit</b></div><div><span>Kalan tutar</span><b>${money(s.remAmt)}</b></div>`
+      ? `<div><span>Kalan</span><b>${s.remaining} taksit</b></div><div><span>Kalan tutar</span><b>${money(s.remAmt, { inc: p.dir === 'income' })}</b></div>`
       : `<div><span>Yıllık tutar</span><b>${p.variable ? '≈ ' : ''}${money(perMonth * 12, { inc: p.dir === 'income' })}</b></div><div><span>Sonraki</span><b>${s.next ? dateLabel(s.next.due) : '–'}</b></div>`;
     return `<button type="button" class="plan" data-act="editPlan" data-id="${p.id}">
       <div class="plan-top"><span class="mono ${p.dir === 'income' ? 'income' : ''}">${esc(initials(p.name))}</span>
@@ -1451,7 +1452,7 @@ function renderAyarlar() {
   const s = state.settings;
   const catBlock = type => `<div class="field"><span>${type === 'income' ? 'Gelir kategorileri' : 'Gider kategorileri'}</span>
     <div class="catedit">${state.categories[type].map(c => `<span>${esc(c)}<button type="button" data-act="delCat" data-type="${type}" data-v="${esc(c)}" aria-label="${esc(c)} kategorisini sil">${ICON.close.replace('<svg', '<svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4"')}</button></span>`).join('')}</div>
-    <form class="inline-add" data-form="addCat" data-type="${type}"><input type="text" id="newcat-${type}" placeholder="Yeni kategori" maxlength="30" required><button class="btn" type="submit">Ekle</button></form></div>`;
+    <form class="inline-add" data-form="addCat" data-type="${type}"><input type="text" id="newcat-${type}" placeholder="Yeni kategori" aria-label="${type === 'income' ? 'Yeni gelir kategorisi' : 'Yeni gider kategorisi'}" maxlength="30" required><button class="btn" type="submit">Ekle</button></form></div>`;
   el.innerHTML = `<div class="page-title"><div><div class="eyebrow">Tercihler</div><h1>Ayarlar</h1><p>Görünüm, kategoriler ve yedekleme.</p></div></div>
   <div class="settings">
     ${accountCard()}
@@ -1499,7 +1500,7 @@ function renderAyarlar() {
         ${ui.user ? '' : '<button type="button" class="btn" data-act="loadDemo">Örnek verileri yükle</button>'}
         <button type="button" class="btn danger" data-act="wipe">Tüm verileri sil</button>
       </div>
-      <p class="muted small" style="margin-top:16px">Moneta 1.10.1 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
+      <p class="muted small" style="margin-top:16px">Moneta 1.10.2 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
       <p class="muted small"><a href="https://hako54.github.io/Gelir-gider/gizlilik.html" target="_blank" rel="noopener">Gizlilik politikası</a> · <a href="https://hako54.github.io/Gelir-gider/destek.html" target="_blank" rel="noopener">Destek</a></p>
     </div>
   </div>`;
@@ -1748,6 +1749,9 @@ function txSheet(tx, draft) {
 function planSheet(p) {
   const edit = !!p;
   const cm = thisMonth();
+  // Geçmiş dönemler geçen aya kadar ödenmiş sayılıyor mu? Kutuya dokunulmadan kaydedilirse plandaki değer aynen korunur;
+  // yoksa yalnız tutarı düzeltmek geciken bir dönemi sessizce ödenmiş (ya da ödenmişi gecikmiş) yapardı.
+  const past0 = !p || !!(p.paidUntil && p.paidUntil >= addMonths(cm, -1));
   const d = p ? { ...p } : { dir: 'expense', kind: 'kredi', name: '', amount: '', variable: false, dueDay: new Date().getDate(), freq: 1, start: cm, count: null, autopay: false, note: '', paidUntil: null, category: 'Kredi' };
   openSheet(`<form class="form" id="planForm" novalidate>
     <div class="sheet-head"><div><h3>${edit ? 'Ödeme planını düzenle' : 'Yeni ödeme planı'}</h3><p>Her ay (ya da seçtiğin aralıkla) otomatik listelenir.</p></div>
@@ -1769,7 +1773,7 @@ function planSheet(p) {
       <label class="field"><span>İlk ödeme ayı</span><input type="month" id="p-start" value="${d.start}" placeholder="YYYY-AA"></label>
     </div>
     <label class="field"><span>Kategori</span><select id="p-cat"></select></label>
-    <label class="check" id="p-pastwrap"><input type="checkbox" id="p-past" ${d.paidUntil || !edit ? 'checked' : ''}><span>Bu aydan önceki dönemleri ödenmiş say<small>Devam eden bir krediyi sonradan ekliyorsan işaretle; geçmiş taksitler “gecikti” görünmez.</small></span></label>
+    <label class="check" id="p-pastwrap"><input type="checkbox" id="p-past" ${past0 ? 'checked' : ''}><span>Bu aydan önceki dönemleri ödenmiş say<small>Devam eden bir krediyi sonradan ekliyorsan işaretle; geçmiş taksitler “gecikti” görünmez.</small></span></label>
     <label class="check"><input type="checkbox" id="p-auto" ${d.autopay ? 'checked' : ''}><span>Otomatik ödeme talimatı var<small>Hatırlatma amaçlı etiket.</small></span></label>
     </details>
     <p class="err" id="p-err" hidden></p>
@@ -1832,11 +1836,11 @@ function planSheet(p) {
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(start)) return fail('İlk ödeme ayını YYYY-AA biçiminde gir (ör. 2026-10).');
       const count = countV ? Math.round(+countV) : null;
       if (countV && !(count >= 1)) return fail('Taksit sayısı en az 1 olmalı.');
-      const past = $('#p-past', el).checked && start < cm;
+      const pastOn = $('#p-past', el).checked, past = pastOn && start < cm;
       const obj = {
         name: nm, kind: kindSel.value, dir, category: catSel.value, amount, variable: $('#p-var', el).checked,
         dueDay: day, freq: +$('#p-freq', el).value, start, count, autopay: $('#p-auto', el).checked,
-        paidUntil: past ? addMonths(cm, -1) : null,
+        paidUntil: edit && pastOn === past0 ? (p.paidUntil || null) : past ? addMonths(cm, -1) : null,
       };
       if (edit) { Object.assign(p, obj); commit('Plan güncellendi'); }
       else { state.plans.push({ id: uid(), note: '', createdAt: Date.now(), ...obj }); commit('Plan eklendi'); }
@@ -2379,7 +2383,7 @@ function parseReceipt(lines) {
     const m = lines[i].match(/\b(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\b/);
     if (!m) continue;
     let [, d, mo, y] = m.map(Number); if (y < 100) y += 2000;
-    if (d >= 1 && d <= 31 && mo >= 1 && mo <= 12 && y >= 2000 && y <= 2100) {
+    if (mo >= 1 && mo <= 12 && y >= 2000 && y <= 2100 && d >= 1 && d <= daysIn(y, mo)) {
       const iso = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       if (iso <= ymd(addDays(new Date(), 1))) date = iso;
     }
@@ -2473,10 +2477,10 @@ function pickAmount(s) {
   return pool.length ? pool.reduce((a, b) => (b.value > a.value ? b : a)).value : null;
 }
 // Saat: "saat 10", "saat 10:30", "aksam 8", "3 bucukta", "sabah"
-function extractTime(s) {
+function extractTime(s, tx) {
   let time = null;
   const mod = (s.match(/\b(sabah|ogleden sonra|oglen|ogle|aksam|gece)\b/) || [])[1];
-  const m = s.match(/\bsaat\s*(\d{1,2})(?:[:.](\d{2}))?(\s*bucuk)?('\w*)?/) || s.match(/\b(\d{1,2})[:.](\d{2})\b('\w*)?/)
+  const m = s.match(/\bsaat\s*(\d{1,2})(?:[:.](\d{2}))?(\s*bucuk)?('\w*)?/) || s.match(tx ? /\b(\d{1,2}):(\d{2})\b('\w*)?/ : /\b(\d{1,2})[:.](\d{2})\b(?!\.\d)('\w*)?/)
     || (mod && s.match(new RegExp(mod + '\\s+(\\d{1,2})(?:[:.](\\d{2}))?(\\s*bucuk)?(\'\\w*)?')));
   if (m) {
     let h = +m[1];
@@ -2500,7 +2504,13 @@ function extractDate(s, future) {
     [/\b(\d{1,2})\s*gun\s*(once|evvel)\b/, x => addDays(t0, -x[1])],
     [/\b(\d{1,2})\s*gun\s*sonra\b/, x => addDays(t0, +x[1])],
     [/\bhaftaya\b|\bgelecek hafta\b/, () => addDays(t0, 7)],
-    [/\b(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?\b/, x => mk(x[3] ? (x[3].length === 2 ? 2000 + +x[3] : +x[3]) : t0.getFullYear(), x[2] - 1, +x[1])],
+    [/(?<![\d.,/])(0?[1-9]|[12]\d|3[01])[./](0?[1-9]|1[0-2])(?:[./](\d{4}|\d{2}))?(?![\d/]|[.,]\d)/, x => {
+      if (x[3]) return mk(x[3].length === 2 ? 2000 + +x[3] : +x[3], x[2] - 1, +x[1]);
+      let d = mk(t0.getFullYear(), x[2] - 1, +x[1]);
+      if (future && d < t0) d = mk(t0.getFullYear() + 1, x[2] - 1, +x[1]);
+      if (!future && d > t0) d = mk(t0.getFullYear() - 1, x[2] - 1, +x[1]);
+      return d;
+    }],
     [/\b(\d{1,2})('\w*)?\s+(ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik)\w*/, x => {
       let d = mk(t0.getFullYear(), MONTH_IDX[x[3]], +x[1]);
       if (future && d < t0) d = mk(d.getFullYear() + 1, d.getMonth(), +x[1]);
@@ -2605,9 +2615,12 @@ function parseCommandTr(text) {
     const title = heard.split(' ').filter(w => !drop.test(asc(w).replace(/[.,!?]+$/, ''))).join(' ').replace(/[.,!?]+$/, '');
     return { kind: 'reminder', title: capFirst(title || 'Hatırlatma'), date, time, repeat: r.repeat, heard };
   }
-  const dt = extractDate(extractTime(s0).s, false);
-  const rest = dt.s, date = dt.date && dt.date <= today() ? dt.date : today();
-  const amount = pickAmount(rest);
+  // "45.90 lira": nokta kuruş ayırır; saat (45:90) ya da tarih (45 Eylül) sanılmasın
+  const s1 = s0.replace(/(?<![\d.,/])(\d+)\.(\d{1,2})(?=\s+(?:turk\s+)?lira)/g, '$1,$2');
+  const dt = extractDate(extractTime(s1, true).s, false);
+  const rest = dt.s;
+  let date = dt.date && dt.date <= today() ? dt.date : today();
+  let amount = pickAmount(rest);
   const open = state.debts.filter(d => debtLeft(d) > 0);
   if (/odedi|odedim|geri verdi|geri aldim|kapatti|kapattim|borcumu|borcunu/.test(s0)) {
     const d = open.find(x => s0.includes(asc(x.person).split(' ')[0]));
@@ -2624,6 +2637,11 @@ function parseCommandTr(text) {
   const income = /maas|gelir|geldi|yatti|kazandim|tahsil|\bprim|ikramiye|sattim|satis|faiz|temettu|iade|para aldim|harclik aldim|kira aldim/.test(s0);
   const type = income ? 'income' : 'expense';
   const o = matchPlanOcc(s0, type);
+  if (!amount && !o) {
+    // "kahve 12.50": para birimi söylenmemiş ve başka tutar yoksa noktalı sayı tarih değil tutardır
+    const m = s0.match(/(?<![\d.,:/])(\d+)\.(\d{2})(?![\d.,:/])/);
+    if (m) { amount = parseAmount(m[0]); date = today(); }
+  }
   return {
     kind: 'tx', type, amount: amount || (o && !o.estimated ? o.amount : null),
     category: o ? o.plan.category : guessCategory(s0, type), date, note: heard.slice(0, 80), occKey: o ? o.key : null, heard,
@@ -3443,13 +3461,25 @@ document.addEventListener('keydown', e => {
 });
 // Gün değişince (uygulama açık kalırsa) durumları tazele
 let lastDay = today();
-setInterval(() => { if (today() !== lastDay) { lastDay = today(); if (!sheet.open) render(); } }, 60000);
+// Bugünü/bu ayı gösteren ekranlar yeni güne ve aya geçer; kullanıcının seçtiği başka bir dönem olduğu gibi kalır
+function newDay() {
+  if (today() === lastDay || sheet.open) return;
+  const r = periodRange(ui.period, ui.anchor), m0 = lastDay.slice(0, 7);
+  if (ui.anchor && r.start <= lastDay && lastDay <= r.end) ui.anchor = today();
+  if (ui.payMonth === m0) ui.payMonth = thisMonth();
+  if (ui.txMonth === m0) ui.txMonth = thisMonth();
+  if (String(ui.payYear) === lastDay.slice(0, 4)) ui.payYear = new Date().getFullYear();
+  lastDay = today();
+  render();
+}
+setInterval(newDay, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) newDay(); });
 
 /* ================= başlat ================= */
 async function boot() {
   await loadMeta();
   const raw = await store.read();
-  if (raw) { try { state = normalize(JSON.parse(raw)); } catch { state = null; } }
+  if (raw) { try { state = normalize(JSON.parse(raw)); } catch { state = null; kv.set(STORE_KEY + '.bozuk', raw); } } // okunamayan veri silinmez, kopyası kalır
   const first = !state;
   if (!state) state = emptyState();
   save();
@@ -3472,7 +3502,7 @@ async function boot() {
     else if (ui.tab !== homeTab()) setTab(homeTab());
     else AppP.exitApp();
   });
-  AppP.addListener('resume', () => { if (!sheet.open) render(); scheduleReminders(); });
+  AppP.addListener('resume', () => { newDay(); if (!sheet.open) render(); scheduleReminders(); });
 }
 boot();
 window.KasaDefteri = { parseCommand };
