@@ -33,7 +33,9 @@ test('kategori ve bütçe çubukları görünür', async () => {
 test('dar telefonda borçlu adı okunur; kur alınamazsa boşluk kalmaz', async () => {
   const p = await ac({ en: 320, boy: 640, veri: bos({ debts: [{ id: 'd', person: 'Ayşe', dir: 'borrowed', amount: 1500, date: '2026-12-01', due: '2026-12-20', note: '', payments: [] }] }) });
   await p.waitForFunction(() => document.querySelector('.fx-strip')?.hidden);
-  await p.sekme('borclar');
+  await p.addStyleTag({ content: '* { font-family: "DejaVu Sans", Verdana, sans-serif !important; }' }); // geniş yazı tipinde de sığmalı
+  await p.sekme('borclar'); assert.deepEqual(await tasanlar(p), []);
+  if (RESIM) await p.screenshot({ path: `${RESIM}/dar.png` });
   assert.ok(await p.locator('#view-borclar .row-text b').first().evaluate(e => e.scrollWidth <= e.clientWidth)); await p.kapat();
 });
 test('boş defterde bütün sekmeler hatasız', async () => {
