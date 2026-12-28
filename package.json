@@ -9,7 +9,8 @@
     "sync": "npm run runtime && cap sync",
     "android": "npm run sync && cap open android",
     "ios": "npm run sync && cap open ios",
-    "assets": "capacitor-assets generate --android --ios --iconBackgroundColor '#1a5fd0' --iconBackgroundColorDark '#1a5fd0' --splashBackgroundColor '#f1f6fd' --splashBackgroundColorDark '#0a1220'"
+    "assets": "capacitor-assets generate --android --ios --iconBackgroundColor '#1a5fd0' --iconBackgroundColorDark '#1a5fd0' --splashBackgroundColor '#f1f6fd' --splashBackgroundColorDark '#0a1220'",
+    "test": "node --check www/js/app.js && node --test tests/*.test.js"
   },
   "dependencies": {
     "@capacitor-community/speech-recognition": "^8.0.0",
@@ -25,6 +26,7 @@
   },
   "devDependencies": {
     "@capacitor/assets": "^3.0.5",
-    "@capacitor/cli": "^8.5.3"
+    "@capacitor/cli": "^8.5.3",
+    "playwright": "1.63.0"
   }
 }
