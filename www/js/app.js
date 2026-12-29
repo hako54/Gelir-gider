@@ -53,8 +53,12 @@ const ICON = {
 };
 
 /* ================= para ================= */
-const CURRENCIES = { TRY: 'Türk lirası (₺)', USD: 'ABD doları ($)', EUR: 'Euro (€)', GBP: 'İngiliz sterlini (£)' };
-const SYMBOL = { TRY: '₺', USD: '$', EUR: '€', GBP: '£' };
+const CURRENCIES = { TRY: 'Türk lirası (₺)', USD: 'ABD doları ($)', EUR: 'Euro (€)', GBP: 'İngiliz sterlini (£)', XAU: 'Gram altın' };
+const SYMBOL = { TRY: '₺', USD: '$', EUR: '€', GBP: '£', XAU: 'gr' };
+// Kayıt, plan ve borçlarda seçilebilen birimler (altın yalnızca bunlarda; ana para birimi olamaz)
+Object.defineProperty(SYMBOL, 'XAU', { get: () => (typeof I18N !== 'undefined' && I18N.lang === 'en' ? 'g' : 'gr'), enumerable: true });
+const curShort = k => (k === 'XAU' ? (I18N.lang === 'en' ? 'Gold (g)' : 'Altın (gr)') : `${SYMBOL[k]} ${k}`);
+const curOpts = sel => Object.keys(CURRENCIES).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${curShort(k)}</option>`).join('');
 const fmtCache = {};
 // Gizlilik: "Gelirleri gizle" ya da "Tüm tutarları gizle" açıkken tutarlar yıldızla gösterilir.
 // opts.inc → gelir ya da geliri ele veren bir tutar (toplam gelir, fark, gelir kaydı...).
@@ -82,6 +86,7 @@ const trNum = (n, d) => n.toLocaleString(LOC, { maximumFractionDigits: d });
 /* ---- döviz: kayıt başka para biriminde girilebilir; toplamlara o günün kuruyla ana para biriminde girer ---- */
 const baseCur = () => state.settings.currency || 'TRY';
 function fmtCur(n, cur, dec) {
+  if (cur === 'XAU') return `${trNum(n, 2)} ${I18N.lang === 'en' ? 'g gold' : 'gr altın'}`;
   const d = dec ?? (Math.round(Math.abs(n) * 100) % 100 ? 2 : 0);
   try { return new Intl.NumberFormat(LOC, { style: 'currency', currency: cur, currencyDisplay: 'narrowSymbol', minimumFractionDigits: d, maximumFractionDigits: d }).format(n); }
   catch { return (SYMBOL[cur] || cur + ' ') + trNum(n, 2); }
@@ -98,15 +103,34 @@ async function fxJson(url) {
   finally { clearTimeout(t); }
 }
 // → { rate, date (kurun ait olduğu gün), src: 'live' | 'cache' | 'old' } ya da null
+// Gram altın: uluslararası ons fiyatı (USD) / 31,1035 × dolar kuru
+const OZ = 31.1034768;
+async function goldRate(to) {
+  const c = fxStore(), key = `XAU${to}|${today()}`;
+  if (c[key] && Date.now() - (c[key].at || 0) < 3 * 3600e3) return { ...c[key], src: 'cache' };
+  try {
+    const j = await fxJson('https://api.gold-api.com/price/XAU');
+    const usd = to === 'USD' ? { rate: 1 } : await fxRate('USD', to, today());
+    if (+j.price > 0 && usd?.rate > 0) {
+      c[key] = { rate: +j.price / OZ * usd.rate, date: today(), at: Date.now() }; fxSave();
+      return { ...c[key], src: 'live' };
+    }
+  } catch { /* aşağıda bilinen son fiyat */ }
+  return null;
+}
 async function fxRate(from, to, date) {
   if (from === to) return { rate: 1, date, src: 'live' };
+  if (from === 'XAU') {
+    const g = await goldRate(to);
+    if (g) return g;
+  }
   const c = fxStore(), key = `${from}${to}|${date}`;
   if (c[key]) return { ...c[key], src: 'cache' };
   const day = date >= today() ? 'latest' : date;
   const tries = [
-    async () => { const j = await fxJson(`https://api.frankfurter.dev/v1/${day}?base=${from}&symbols=${to}`); return { rate: +j.rates[to], date: j.date }; },
-    async () => { const j = await fxJson(`https://api.frankfurter.app/${day}?from=${from}&to=${to}`); return { rate: +j.rates[to], date: j.date }; },
-    async () => { if (day !== 'latest') throw new Error('only latest'); const j = await fxJson(`https://open.er-api.com/v6/latest/${from}`); return { rate: +j.rates[to], date: today() }; },
+    async () => { if (from === 'XAU') throw new Error('gold'); const j = await fxJson(`https://api.frankfurter.dev/v1/${day}?base=${from}&symbols=${to}`); return { rate: +j.rates[to], date: j.date }; },
+    async () => { if (from === 'XAU') throw new Error('gold'); const j = await fxJson(`https://api.frankfurter.app/${day}?from=${from}&to=${to}`); return { rate: +j.rates[to], date: j.date }; },
+    async () => { if (day !== 'latest' || from === 'XAU') throw new Error('only latest'); const j = await fxJson(`https://open.er-api.com/v6/latest/${from}`); return { rate: +j.rates[to], date: today() }; },
   ];
   for (const f of tries) {
     try { const r = await f(); if (r.rate > 0) { c[key] = { rate: r.rate, date: r.date || date }; fxSave(); return { ...c[key], src: 'live' }; } } catch { /* sıradaki kaynak */ }
@@ -114,6 +138,29 @@ async function fxRate(from, to, date) {
   // İnternet yoksa bu para birimi için bilinen en yakın kur
   const near = Object.entries(c).filter(([k]) => k.startsWith(`${from}${to}|`)).sort((a, b) => Math.abs(Date.parse(a[0].slice(7)) - Date.parse(date)) - Math.abs(Date.parse(b[0].slice(7)) - Date.parse(date)))[0];
   return near ? { ...near[1], src: 'old' } : null;
+}
+// Planlar ve borçlar için bilinen en güncel kur (yoksa kayıttaki kur)
+function rateNow(cur, fallback) {
+  const base = baseCur();
+  if (!cur || cur === base) return 1;
+  const d = fxDay();
+  if (cur !== 'XAU' && d && d.base === base && d.rates[cur]) return d.rates[cur].now;
+  const c = fxStore(), pre = cur + base + '|';
+  let best = null;
+  for (const k in c) if (k.startsWith(pre) && (!best || k > best)) best = k;
+  return best ? c[best].rate : (fallback || null);
+}
+const ratesAsked = new Set();
+function ensureRates() {
+  const base = baseCur(), need = new Set();
+  for (const p of state.plans) if (p.cur && p.cur !== base) need.add(p.cur);
+  for (const d of state.debts) if (d.cur && d.cur !== base) need.add(d.cur);
+  for (const c of need) {
+    const k = c + base + today();
+    if (ratesAsked.has(k) || fxStore()[`${c}${base}|${today()}`]) continue;
+    ratesAsked.add(k);
+    fxRate(c, base, today()).then(r => { if (r && r.src === 'live') render(); });
+  }
 }
 /* ---- ana sayfadaki günlük kurlar: { base, at, date, rates: { USD: { now, prev } } } ---- */
 const FX_SHOW = ['USD', 'EUR', 'GBP'];
@@ -157,7 +204,8 @@ function fxStripHtml() {
 // Söylenen/yazılan metinde para birimi: "$50", "50 dolar", "20 euro", "10 sterlin", "£10", "30 pounds"
 const FX_WORDS = [
   ['USD', /(?<!\p{L})(?:dolar\p{L}*|dollars?|bucks|usd)(?!\p{L})/iu], ['EUR', /(?<!\p{L})(?:euro\p{L}*|avro\p{L}*|eur)(?!\p{L})/iu],
-  ['GBP', /(?<!\p{L})(?:(?:ingiliz\s+|i̇ngiliz\s+)?sterlin\p{L}*|pounds?|gbp)(?!\p{L})/iu], ['TRY', /(?<!\p{L})(?:lira\p{L}*|tl|try)(?!\p{L})/iu],
+  ['GBP', /(?<!\p{L})(?:(?:ingiliz\s+|i̇ngiliz\s+)?sterlin\p{L}*|pounds?|gbp)(?!\p{L})/iu],
+  ['XAU', /(?<!\p{L})(?:(?:gram|gr|grams?(?:\s+of)?)\s+)?(?:alt[ıi]n\p{L}*|gold)(?!\p{L})/iu], ['TRY', /(?<!\p{L})(?:lira\p{L}*|tl|try)(?!\p{L})/iu],
 ];
 const FX_SYM = { $: 'USD', '€': 'EUR', '£': 'GBP', '₺': 'TRY' };
 function detectCur(text) {
@@ -388,8 +436,10 @@ function occ(p, m) {
   else if (b.due < t0) status = 'overdue';
   else if (dayDiff(t0, b.due) <= state.settings.remindDays) status = 'soon';
   else status = 'upcoming';
-  const amount = tx ? tx.amount : (ov.amount ?? +p.amount);
-  return { plan: p, month: m, index: b.index, due: b.due, key, tx, status, amount, estimated: !tx && p.variable && ov.amount == null };
+  const native = ov.amount ?? +p.amount, fc = p.cur && p.cur !== baseCur() ? p.cur : null;
+  const amount = tx ? tx.amount : fc ? Math.round(native * (rateNow(fc, p.xr) || 1) * 100) / 100 : native;
+  return { plan: p, month: m, index: b.index, due: b.due, key, tx, status, amount, estimated: !tx && p.variable && ov.amount == null,
+    cur: fc, orig: fc ? (tx?.cur === fc ? tx.orig : native) : null };
 }
 const planById = id => state.plans.find(p => p.id === id);
 function occByKey(key) {
@@ -430,6 +480,16 @@ function planStats(p) {
 const debtPaid = d => (d.payments || []).reduce((s, p) => s + p.amount, 0);
 const debtLeft = d => Math.max(0, Math.round((d.amount - debtPaid(d)) * 100) / 100);
 const debtById = id => state.debts.find(d => d.id === id);
+// Döviz/altın borçlarında tutar ve geri ödemeler o birimde tutulur; toplamlara güncel kurla girer
+const dCur = d => (d.cur && d.cur !== baseCur() ? d.cur : null);
+const dRate = d => (dCur(d) ? rateNow(d.cur, d.xr) || 0 : 1);
+const debtLeftB = d => debtLeft(d) * dRate(d);
+function dMoney(d, n, full) {
+  if (!dCur(d)) return money(n);
+  if (masked(false)) return MASK();
+  const r = dRate(d);
+  return full && r ? `${fmtCur(n, d.cur)} (≈ ${money(Math.round(n * r))})` : fmtCur(n, d.cur);
+}
 function debtStatus(d) {
   if (debtLeft(d) <= 0) return 'paid';
   if (!d.due) return 'upcoming';
@@ -528,7 +588,7 @@ async function syncReminders() {
   }
   for (const db of state.debts.filter(x => debtLeft(x) > 0 && x.due && x.due <= horizon)) {
     if (at(db.due) <= now) continue;
-    out.push({ id: hashId('debt' + db.id + db.due), schedule: { at: at(db.due), allowWhileIdle: true }, title: db.dir === 'lent' ? `${db.person} bugün ödemeli` : `${db.person} borcunun vadesi bugün`, body: `Kalan ${money(debtLeft(db))}`, smallIcon: 'ic_stat_kasa', extra: { tab: 'borclar' } });
+    out.push({ id: hashId('debt' + db.id + db.due), schedule: { at: at(db.due), allowWhileIdle: true }, title: db.dir === 'lent' ? `${db.person} bugün ödemeli` : `${db.person} borcunun vadesi bugün`, body: `Kalan ${dMoney(db, debtLeft(db))}`, smallIcon: 'ic_stat_kasa', extra: { tab: 'borclar' } });
   }
   out.sort((a, b) => a.schedule.at - b.schedule.at);
   if (out.length) await Notif.schedule({ notifications: out.slice(0, 62).map(n => ({ ...n, title: I18N.t(n.title), body: I18N.t(n.body) })) });
@@ -626,7 +686,7 @@ function occRow(o, opts = {}) {
     <button type="button" class="row-main" data-act="occ" data-key="${o.key}">
       <span class="mono ${p.dir === 'income' ? 'income' : ''}">${esc(initials(p.name))}</span>
       <span class="row-text"><b data-noi18n>${esc(planName(p))}</b><small>${esc(bits.join(' · '))}</small></span>
-      <span class="row-amt"><b class="${o.estimated ? 'est' : ''}">${o.estimated ? '≈ ' : ''}${money(o.amount, { inc: p.dir === 'income' })}</b>
+      <span class="row-amt"><b class="${o.estimated ? 'est' : ''}">${o.estimated ? '≈ ' : ''}${money(o.amount, { inc: p.dir === 'income' })}</b>${o.cur && !masked(p.dir === 'income') ? `<small class="fx-orig" data-noi18n>${fmtCur(o.orig, o.cur)}</small>` : ''}
         <span class="pill ${o.status}">${statusLabel(o.status, p.dir)}</span></span>
     </button>${action}</li>`;
 }
@@ -638,7 +698,7 @@ function lateSummary() {
   const pays = [...overdueBefore(cm), ...occsInMonth(cm).filter(o => isOpen(o) && o.status === 'overdue')];
   const debts = state.debts.filter(d => debtStatus(d) === 'overdue');
   const rems = state.reminders.filter(r => !r.done && remStatus(r) === 'overdue');
-  const amt = pays.filter(o => o.plan.dir === 'expense').reduce((s, o) => s + o.amount, 0) + debts.filter(d => d.dir === 'borrowed').reduce((s, d) => s + debtLeft(d), 0);
+  const amt = pays.filter(o => o.plan.dir === 'expense').reduce((s, o) => s + o.amount, 0) + debts.filter(d => d.dir === 'borrowed').reduce((s, d) => s + debtLeftB(d), 0);
   return { n: pays.length + debts.length + rems.length, pays, debts, rems, amt, t0 };
 }
 function lateAlertHtml(tab = 'odemeler') {
@@ -663,8 +723,8 @@ function renderAna() {
   const cur = sumRange(state.transactions, r.start, r.end), net = cur.inc - cur.exp;
   const recent = state.transactions.slice().sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 6);
   const openDebts = state.debts.filter(d => debtLeft(d) > 0);
-  const lent = openDebts.filter(d => d.dir === 'lent').reduce((s, d) => s + debtLeft(d), 0);
-  const borrowed = openDebts.filter(d => d.dir === 'borrowed').reduce((s, d) => s + debtLeft(d), 0);
+  const lent = openDebts.filter(d => d.dir === 'lent').reduce((s, d) => s + debtLeftB(d), 0);
+  const borrowed = openDebts.filter(d => d.dir === 'borrowed').reduce((s, d) => s + debtLeftB(d), 0);
   const instTotal = installmentDebts().reduce((s, x) => s + x.st.remAmt, 0);
   const [y, m] = cm.split('-').map(Number);
   // Bu ay henüz kayıt yoksa "kalan ₺0" yerine bu ay (gecikenler dahil) ödenecek tutar gösterilir
@@ -1170,13 +1230,14 @@ function debtRow(d) {
   const st = debtStatus(d), left = debtLeft(d), paid = debtPaid(d);
   const bits = [`${d.dir === 'lent' ? 'Verildi' : 'Alındı'} ${dateShort(d.date)}`];
   if (d.due && st !== 'paid') { const n = dayDiff(today(), d.due); bits.push(n < 0 ? `vade ${-n} gün geçti` : n === 0 ? 'vade bugün' : `vade ${dateShort(d.due)} · ${n} gün kaldı`); }
-  if (paid > 0 && st !== 'paid') bits.push(`${money(paid)} ödendi`);
+  if (paid > 0 && st !== 'paid') bits.push(`${dMoney(d, paid)} ödendi`);
+  if (dCur(d) && st !== 'paid' && !masked(false) && dRate(d)) bits.push(`≈ ${money(Math.round(left * dRate(d)))}`);
   if (d.note) bits.push(d.note);
   return swipeRow('debt', d.id, `
     <button type="button" class="row-main" data-act="editDebt" data-id="${d.id}">
       <span class="mono ${d.dir === 'lent' ? 'income' : 'exp'}">${esc(initials(d.person))}</span>
       <span class="row-text"><b data-noi18n>${esc(d.person)}</b><small>${esc(bits.join(' · '))}</small></span>
-      <span class="row-amt"><b>${money(st === 'paid' ? d.amount : left)}</b><span class="pill ${st}">${DEBT_STATUS[st]}</span></span>
+      <span class="row-amt"><b>${dMoney(d, st === 'paid' ? d.amount : left)}</b><span class="pill ${st}">${DEBT_STATUS[st]}</span></span>
     </button>${st === 'paid' ? `<span class="pay-done">${ICON.check}</span>` : `<button type="button" class="btn sm pay-btn ${st === 'overdue' ? 'primary' : ''}" data-act="payDebt" data-id="${d.id}">Ödeme</button>`}`);
 }
 // Kredi kartı / kredi ayrımı: adında "kart" geçenler kart; kredi türü, banka, esnek hesap, KMH krediye girer
@@ -1200,10 +1261,10 @@ function payoffSettings() {
 }
 function payoffDebts() { return state.debts.filter(d => d.dir === 'borrowed' && debtLeft(d) > 0); }
 // En az ödeme önerisi: faiz + anaparanın %3'ü (kişisel borçlarda %3)
-function payoffMinBudget() { return Math.ceil(payoffDebts().reduce((a, d) => a + debtLeft(d) * (debtRate(d) / 100 + 0.03), 0) / 100) * 100; }
+function payoffMinBudget() { return Math.ceil(payoffDebts().reduce((a, d) => a + debtLeftB(d) * (debtRate(d) / 100 + 0.03), 0) / 100) * 100; }
 function simulatePayoff(budget, strategy, roll) {
   const start = addMonths(thisMonth(), 1), MAXM = 360;
-  const ds = payoffDebts().map(d => ({ id: d.id, name: d.person, bal: debtLeft(d), r: debtRate(d) / 100, est: !(Number.isFinite(+d.rate) && d.rate !== '' && d.rate != null), start: debtLeft(d), end: null, interest: 0 }));
+  const ds = payoffDebts().map(d => ({ id: d.id, name: d.person, bal: debtLeftB(d), r: debtRate(d) / 100, est: !(Number.isFinite(+d.rate) && d.rate !== '' && d.rate != null), start: debtLeftB(d), end: null, interest: 0 }));
   const inst = installmentDebts().map(({ p }) => ({ p, last: addMonths(p.start, (p.count - 1) * (+p.freq || 1)) }));
   const lastInst = inst.reduce((a, x) => (x.last > a ? x.last : a), '');
   const order = () => ds.filter(d => d.bal > 0.005).sort(strategy === 'snowball' ? (a, b) => a.bal - b.bal || b.r - a.r : (a, b) => b.r - a.r || a.bal - b.bal);
@@ -1331,8 +1392,8 @@ function installmentDebts() {
 function renderBorclar() {
   const el = $('#view-borclar');
   const open = state.debts.filter(d => debtLeft(d) > 0);
-  const lent = open.filter(d => d.dir === 'lent').reduce((s, d) => s + debtLeft(d), 0);
-  const borrowed = open.filter(d => d.dir === 'borrowed').reduce((s, d) => s + debtLeft(d), 0);
+  const lent = open.filter(d => d.dir === 'lent').reduce((s, d) => s + debtLeftB(d), 0);
+  const borrowed = open.filter(d => d.dir === 'borrowed').reduce((s, d) => s + debtLeftB(d), 0);
   const inst = installmentDebts(), instAmt = inst.reduce((s, x) => s + x.st.remAmt, 0);
   const show = ui.debtView === 'closed' ? state.debts.filter(d => debtLeft(d) <= 0) : ui.debtView === 'all' ? state.debts : open;
   const sorted = show.slice().sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || b.date.localeCompare(a.date));
@@ -1461,7 +1522,7 @@ function renderAyarlar() {
       <div class="setting"><div><b>Dil</b><p>Uygulamanın dili.</p></div>
         <select id="s-lang" data-change="s-lang" data-noi18n>${Object.entries(I18N.langs).map(([k, v]) => `<option value="${k}" ${k === I18N.lang ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <div class="setting"><div><b>Para birimi</b><p>Tutarlar bu birimle gösterilir.</p></div>
-        <select id="s-cur" data-change="s-cur">${Object.entries(CURRENCIES).map(([k, v]) => `<option value="${k}" ${k === s.currency ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+        <select id="s-cur" data-change="s-cur">${Object.entries(CURRENCIES).filter(([k]) => k !== 'XAU').map(([k, v]) => `<option value="${k}" ${k === s.currency ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <div class="setting"><div><b>Tema</b><p>Sistem, cihazının ayarını izler.</p></div>
         <select id="s-theme" data-change="s-theme">${Object.entries({ system: 'Sistem', light: 'Aydınlık', dark: 'Koyu' }).map(([k, v]) => `<option value="${k}" ${k === s.theme ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <div class="setting"><div><b>Görünüm</b><p>Sade: tek ana ekran, büyük düğmeler. Ayrıntılı: grafikler ve tüm sekmeler.</p></div>
@@ -1500,7 +1561,7 @@ function renderAyarlar() {
         ${ui.user ? '' : '<button type="button" class="btn" data-act="loadDemo">Örnek verileri yükle</button>'}
         <button type="button" class="btn danger" data-act="wipe">Tüm verileri sil</button>
       </div>
-      <p class="muted small" style="margin-top:16px">Moneta 1.10.3 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
+      <p class="muted small" style="margin-top:16px">Moneta 1.11.0 · ${ui.user ? 'Kayıtların cihazında ve hesabına bağlı bulutta tutulur.' : 'Veriler cihazında kalır, hiçbir sunucuya gönderilmez.'}</p>
       <p class="muted small"><a href="https://hako54.github.io/Gelir-gider/gizlilik.html" target="_blank" rel="noopener">Gizlilik politikası</a> · <a href="https://hako54.github.io/Gelir-gider/destek.html" target="_blank" rel="noopener">Destek</a></p>
     </div>
   </div>`;
@@ -1648,7 +1709,7 @@ function txSheet(tx, draft) {
     <div class="seg wide" id="f-type">
       <button type="button" data-v="expense"><i class="dot exp"></i>Gider</button>
       <button type="button" data-v="income"><i class="dot inc"></i>Gelir</button></div>
-    <label class="amount-field"><select id="f-cur" class="cur-sel" aria-label="Para birimi" data-noi18n>${Object.keys(CURRENCIES).map(k => `<option value="${k}" ${k === cur0 ? 'selected' : ''}>${SYMBOL[k]} ${k}</option>`).join('')}</select><input id="f-amount" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Tutar" value="${amt0 ? amountInputValue(+amt0) : ''}"></label>
+    <label class="amount-field"><select id="f-cur" class="cur-sel" aria-label="Para birimi" data-noi18n>${curOpts(cur0)}</select><input id="f-amount" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Tutar" value="${amt0 ? amountInputValue(+amt0) : ''}"></label>
     <div class="fx-box" id="f-fx" hidden>
       <label class="fx-rate"><span id="f-fx-l"></span><input id="f-rate" inputmode="decimal" autocomplete="off" aria-label="Kur" value="${tx?.rate ? fmtRate(tx.rate) : ''}"><span>${esc(sym())}</span></label>
       <div class="fx-info"><b id="f-fx-sum"></b><small id="f-fx-src"></small></div>
@@ -1688,7 +1749,7 @@ function txSheet(tx, draft) {
       if (my !== fxReq || rateManual) return;
       if (!r) { src.textContent = I18N.t('Kur alınamadı; elle yaz.'); return; }
       rateIn.value = fmtRate(r.rate);
-      src.textContent = (r.src === 'old' ? I18N.t('İnternet yok; bilinen son kur:') + ' ' : '') + `${dateShort(r.date)} ${I18N.t('kuru')} · ${I18N.t('Avrupa Merkez Bankası')}`;
+      src.textContent = (r.src === 'old' ? I18N.t('İnternet yok; bilinen son kur:') + ' ' : '') + `${dateShort(r.date)} ${I18N.t('kuru')} · ${I18N.t(c === 'XAU' ? 'Uluslararası altın fiyatı' : 'Avrupa Merkez Bankası')}`;
       fxPaint();
     };
     curSel.addEventListener('change', () => { rateManual = false; fxLoad(); });
@@ -1761,7 +1822,8 @@ function planSheet(p) {
       <label class="field"><span>Tür</span><select id="p-kind"></select></label>
       <label class="field"><span>Ad</span><input type="text" id="p-name" maxlength="40" placeholder="ör. Konut kredisi" value="${esc(d.name)}"></label>
     </div>
-    <label class="amount-field"><span class="cur">${esc(sym())}</span><input id="p-amount" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Tutar" value="${d.amount ? amountInputValue(+d.amount) : ''}"></label>
+    <label class="amount-field"><select id="p-cur" class="cur-sel" aria-label="Para birimi" data-noi18n>${curOpts(d.cur || baseCur())}</select><input id="p-amount" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Tutar" value="${d.amount ? amountInputValue(+d.amount) : ''}"></label>
+    <p class="muted small" id="p-fxh" style="margin:-6px 0 0" data-noi18n hidden></p>
     <label class="check"><input type="checkbox" id="p-var" ${d.variable ? 'checked' : ''}><span>Tutar her ay değişiyor<small>Fatura ve kart ekstresi gibi. Girdiğin tutar tahmin olarak kullanılır; her ay gerçek tutarı öderken girersin.</small></span></label>
     <div class="row2">
       <label class="field"><span>Ayın kaçında ödenir?</span><input type="number" id="p-day" min="1" max="31" value="${d.dueDay}"><small>31 = ay sonu</small></label>
@@ -1782,7 +1844,17 @@ function planSheet(p) {
       <button type="submit" class="btn primary block" style="flex:1">${edit ? 'Kaydet' : 'Planı ekle'}</button>
     </div></form>`, el => {
     let dir = d.dir;
-    const kindSel = $('#p-kind', el), catSel = $('#p-cat', el), name = $('#p-name', el), amt = $('#p-amount', el);
+    const kindSel = $('#p-kind', el), catSel = $('#p-cat', el), name = $('#p-name', el), amt = $('#p-amount', el), pCur = $('#p-cur', el);
+    const pfx = async () => {
+      const c = pCur.value, h = $('#p-fxh', el);
+      h.hidden = c === baseCur();
+      if (h.hidden) return;
+      let r = rateNow(c, p?.xr);
+      if (!r) { h.textContent = I18N.t('Kur alınıyor…'); const x = await fxRate(c, baseCur(), today()); r = x?.rate; }
+      const a = parseAmount(amt.value);
+      h.textContent = r ? `${a > 0 ? `≈ ${money(Math.round(a * r))} · ` : ''}1 ${SYMBOL[c]} = ${sym()}${fmtRate(r)} · ${I18N.t('her ay o günün kuruyla hesaplanır')}` : I18N.t('Kur alınamadı; elle yaz.');
+    };
+    pCur.addEventListener('change', pfx); amt.addEventListener('input', pfx); pfx();
     bindAmount(amt);
     const drawDir = () => {
       $$('#p-dir button', el).forEach(b => b.classList.toggle('on', b.dataset.v === dir));
@@ -1841,6 +1913,7 @@ function planSheet(p) {
         name: nm, kind: kindSel.value, dir, category: catSel.value, amount, variable: $('#p-var', el).checked,
         dueDay: day, freq: +$('#p-freq', el).value, start, count, autopay: $('#p-auto', el).checked,
         paidUntil: edit && pastOn === past0 ? (p.paidUntil || null) : past ? addMonths(cm, -1) : null,
+        cur: pCur.value !== baseCur() ? pCur.value : null, xr: pCur.value !== baseCur() ? (rateNow(pCur.value, p?.xr) || null) : null,
       };
       if (edit) { Object.assign(p, obj); commit('Plan güncellendi'); }
       else { state.plans.push({ id: uid(), note: '', createdAt: Date.now(), ...obj }); commit('Plan eklendi'); }
@@ -1858,7 +1931,7 @@ function occSheet(key) {
       <dt>Dönem</dt><dd>${monthLabel(o.month)}${p.count ? ` · Taksit ${o.index}/${p.count}` : ''}</dd>
       <dt>Son ödeme günü</dt><dd>${dateLabel(o.due)}</dd>
       <dt>Durum</dt><dd><span class="pill ${o.status}">${statusLabel(o.status, p.dir)}</span></dd>
-      <dt>Tutar</dt><dd>${o.estimated ? '≈ ' : ''}${money(o.amount, { inc: o.plan.dir === 'income' })}</dd>
+      <dt>Tutar</dt><dd>${o.estimated ? '≈ ' : ''}${money(o.amount, { inc: o.plan.dir === 'income' })}${o.cur && !masked(inc) ? ` <span class="muted" data-noi18n>(${fmtCur(o.orig, o.cur)} · 1 ${SYMBOL[o.cur]} = ${sym()}${fmtRate(o.amount / o.orig)})</span>` : ''}</dd>
       ${o.tx ? `<dt>${inc ? 'Alınma' : 'Ödeme'} tarihi</dt><dd>${dateLabel(o.tx.date)}</dd>` : ''}
     </dl>`;
   let body;
@@ -1870,7 +1943,8 @@ function occSheet(key) {
       <div class="sheet-actions"><button type="button" class="btn" data-act="editPlan" data-id="${p.id}">Planı düzenle</button></div>`;
   } else {
     body = `${info}<form class="form" id="o-form" novalidate>
-      <label class="amount-field"><span class="cur">${esc(sym())}</span><input id="o-amount" inputmode="decimal" autocomplete="off" aria-label="Tutar" value="${amountInputValue(o.amount)}"></label>
+      <label class="amount-field"><span class="cur" data-noi18n>${esc(o.cur ? SYMBOL[o.cur] : sym())}</span><input id="o-amount" inputmode="decimal" autocomplete="off" aria-label="Tutar" value="${amountInputValue(o.cur ? o.orig : o.amount)}"></label>
+      ${o.cur ? `<p class="muted small" id="o-fxh" style="margin:-6px 0 0" data-noi18n></p>` : ''}
       ${o.estimated ? '<p class="muted small" style="margin:-6px 0 0">Tahmini tutar. Faturadaki gerçek tutarı yaz.</p>' : ''}
       <div class="row2">
         <label class="field"><span>${inc ? 'Alınma' : 'Ödeme'} tarihi</span><input type="date" id="o-date" value="${today()}"></label>
@@ -1896,13 +1970,18 @@ function occSheet(key) {
     if (!form) return;
     const amt = $('#o-amount', el);
     bindAmount(amt);
+    const oRate = o.cur ? o.amount / o.orig : 1;
+    const fxh = () => { const h = $('#o-fxh', el); if (h) { const a = parseAmount(amt.value); h.textContent = a > 0 ? `≈ ${money(Math.round(a * oRate * 100) / 100)} · 1 ${SYMBOL[o.cur]} = ${sym()}${fmtRate(oRate)}` : ''; } };
+    amt.addEventListener('input', fxh); fxh();
     const ov = () => (state.overrides[o.key] = state.overrides[o.key] || {});
     const cleanOv = () => { const v = state.overrides[o.key]; if (v && v.amount == null && !v.skip) delete state.overrides[o.key]; };
     form.addEventListener('submit', e => {
       e.preventDefault();
       const a = parseAmount(amt.value), date = $('#o-date', el).value;
       if (!(a > 0)) { const er = $('#o-err', el); er.textContent = 'Tutarı gir.'; er.hidden = false; return; }
-      markPaid(o, a, /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : today(), $('#o-note', el).value.trim());
+      const d8 = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : today(), nt = $('#o-note', el).value.trim();
+      if (o.cur) markPaid(o, Math.round(a * oRate * 100) / 100, d8, nt, { cur: o.cur, orig: a, rate: Math.round(oRate * 10000) / 10000 });
+      else markPaid(o, a, d8, nt);
     });
     $('#o-setamt', el).addEventListener('click', () => {
       const a = parseAmount(amt.value);
@@ -1915,9 +1994,11 @@ function occSheet(key) {
     });
   });
 }
-function markPaid(o, amount, date, note) {
+function markPaid(o, amount, date, note, fx) {
   const p = o.plan;
   const tx = { id: uid(), type: p.dir, amount, category: p.category, date, note: note || planTitle(p, o.index), planId: p.id, period: o.month, createdAt: Date.now() };
+  if (!fx && o.cur && o.orig > 0) fx = { cur: o.cur, orig: o.orig, rate: Math.round(amount / o.orig * 10000) / 10000 };
+  if (fx) Object.assign(tx, fx);
   state.transactions.push(tx);
   if (state.overrides[o.key]) { delete state.overrides[o.key].amount; if (!state.overrides[o.key].skip) delete state.overrides[o.key]; }
   commit(`${p.name}: ${p.dir === 'income' ? 'alındı' : 'ödendi'}`, 'Geri al', () => { state.transactions = state.transactions.filter(t => t.id !== tx.id); commit('Geri alındı'); });
@@ -2032,13 +2113,14 @@ function debtSheet(d, draft) {
   const people = [...new Set(state.debts.map(x => x.person))];
   const pays = (d?.payments || []).slice().sort((a, b) => a.date.localeCompare(b.date));
   openSheet(`<form class="form" id="debtForm" novalidate>
-    <div class="sheet-head"><div><h3>${edit ? 'Borcu düzenle' : 'Yeni borç'}</h3><p>${edit ? `Kalan: <b>${money(debtLeft(d))}</b> / ${money(d.amount)}` : 'Gelir ve gider toplamlarına katılmaz.'}</p></div>
+    <div class="sheet-head"><div><h3>${edit ? 'Borcu düzenle' : 'Yeni borç'}</h3><p>${edit ? `Kalan: <b>${dMoney(d, debtLeft(d), true)}</b> / ${dMoney(d, d.amount)}` : 'Gelir ve gider toplamlarına katılmaz.'}</p></div>
       <button type="button" class="icon-btn" data-close aria-label="Kapat">${ICON.close}</button></div>
     ${draft?.heard ? `<p class="note-box">Duyduğum: “${esc(draft.heard)}”. Kontrol edip kaydet.</p>` : ''}
     <div class="seg wide" id="d-dir"><button type="button" data-v="lent"><i class="dot inc"></i>Borç verdim</button><button type="button" data-v="borrowed"><i class="dot exp"></i>Borç aldım</button></div>
     <label class="field"><span id="d-plbl">Kime?</span><input type="text" id="d-person" list="d-people" maxlength="40" placeholder="ör. Ahmet" value="${esc(v.person || '')}">
       <datalist id="d-people">${people.map(p => `<option value="${esc(p)}">`).join('')}</datalist></label>
-    <label class="amount-field"><span class="cur">${esc(sym())}</span><input id="d-amount" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Tutar" value="${v.amount ? amountInputValue(+v.amount) : ''}"></label>
+    <label class="amount-field"><select id="d-cur" class="cur-sel" aria-label="Para birimi" data-noi18n>${curOpts(v.cur || baseCur())}</select><input id="d-amount" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Tutar" value="${v.amount ? amountInputValue(+v.amount) : ''}"></label>
+    <p class="muted small" id="d-fxh" style="margin:-6px 0 0" data-noi18n hidden></p>
     <div class="row2">
       <label class="field"><span>Tarih</span><input type="date" id="d-date" value="${v.date || today()}"></label>
       <label class="field"><span>Vade (isteğe bağlı)</span><input type="date" id="d-due" value="${v.due || ''}"><small>Vade günü hatırlatma gelir.</small></label>
@@ -2046,7 +2128,7 @@ function debtSheet(d, draft) {
     <label class="field" id="d-ratef"><span>Aylık faiz % (isteğe bağlı)</span><input id="d-rate" inputmode="decimal" autocomplete="off" placeholder="ör. 3,5" value="${v.rate != null && v.rate !== '' ? trNum(+v.rate, 2) : ''}"><small>Kart ve esnek hesaplarda borç kapatma planı için kullanılır.</small></label>
     <label class="field"><span>Not</span><input type="text" id="d-note" maxlength="80" placeholder="İsteğe bağlı" value="${esc(v.note || '')}"></label>
     ${edit ? `<div class="field"><span>Geri ödemeler</span>
-      ${pays.length ? `<ul class="list">${pays.map(p => `<li class="row" style="padding:2px 0"><span class="row-text"><b>${money(p.amount)}</b><small>${dateLabel(p.date)}</small></span><button type="button" class="btn ghost sm" data-delpay="${p.id}">Sil</button></li>`).join('')}</ul>` : '<p class="muted small" style="margin:0">Henüz geri ödeme yok.</p>'}
+      ${pays.length ? `<ul class="list">${pays.map(p => `<li class="row" style="padding:2px 0"><span class="row-text"><b>${dMoney(d, p.amount)}</b><small>${dateLabel(p.date)}</small></span><button type="button" class="btn ghost sm" data-delpay="${p.id}">Sil</button></li>`).join('')}</ul>` : '<p class="muted small" style="margin:0">Henüz geri ödeme yok.</p>'}
       ${debtLeft(d) > 0 ? `<button type="button" class="btn sm" id="d-addpay" style="align-self:flex-start">Geri ödeme ekle</button>` : ''}</div>` : ''}
     <p class="err" id="d-err" hidden></p>
     <div class="sheet-actions">
@@ -2054,13 +2136,24 @@ function debtSheet(d, draft) {
       <button type="submit" class="btn primary block" style="flex:1">${edit ? 'Kaydet' : 'Borcu ekle'}</button>
     </div></form>`, el => {
     const amt = $('#d-amount', el); bindAmount(amt);
+    const dSel = $('#d-cur', el);
+    const dfx = async () => {
+      const c = dSel.value, h = $('#d-fxh', el);
+      h.hidden = c === baseCur();
+      if (h.hidden) return;
+      let r = rateNow(c, d?.xr);
+      if (!r) { h.textContent = I18N.t('Kur alınıyor…'); const x = await fxRate(c, baseCur(), today()); r = x?.rate; }
+      const a = parseAmount(amt.value);
+      h.textContent = r ? `${a > 0 ? `≈ ${money(Math.round(a * r))} · ` : ''}1 ${SYMBOL[c]} = ${sym()}${fmtRate(r)} · ${I18N.t('borç bu birimde takip edilir')}` : I18N.t('Kur alınamadı; elle yaz.');
+    };
+    dSel.addEventListener('change', dfx); amt.addEventListener('input', dfx); dfx();
     const drawDir = () => { $$('#d-dir button', el).forEach(b => b.classList.toggle('on', b.dataset.v === dir)); $('#d-plbl', el).textContent = dir === 'lent' ? 'Kime verdin?' : 'Kimden aldın?'; $('#d-ratef', el).hidden = dir !== 'borrowed'; };
     drawDir();
     $('#d-dir', el).addEventListener('click', e => { const b = e.target.closest('button'); if (b) { dir = b.dataset.v; drawDir(); } });
     if (!v.person) setTimeout(() => $('#d-person', el).focus(), 50);
     if (edit) {
       $('#d-del', el).addEventListener('click', async () => {
-        if (!(await ask('Borç silinsin mi?', `${esc(d.person)} · ${money(d.amount)} kaydı ve geri ödemeleri silinecek.`))) { debtSheet(d); return; }
+        if (!(await ask('Borç silinsin mi?', `${esc(d.person)} · ${dMoney(d, d.amount)} kaydı ve geri ödemeleri silinecek.`))) { debtSheet(d); return; }
         state.debts = state.debts.filter(x => x.id !== d.id); commit('Borç silindi');
       });
       $$('[data-delpay]', el).forEach(b => b.addEventListener('click', () => { d.payments = d.payments.filter(p => p.id !== b.dataset.delpay); save(); render(); debtSheet(d); }));
@@ -2075,7 +2168,8 @@ function debtSheet(d, draft) {
       if (!(amount > 0)) return fail('Tutarı gir.');
       const rv = $('#d-rate', el).value.trim(), rate = rv === '' ? null : parseAmount(rv);
       if (rv !== '' && !(rate >= 0 && rate < 100)) return fail('Faizi yüzde olarak yaz (ör. 3,5).');
-      const obj = { person, dir, amount, date, due, note: $('#d-note', el).value.trim(), rate: dir === 'borrowed' ? rate : null };
+      const dc = dSel.value !== baseCur() ? dSel.value : null;
+      const obj = { person, dir, amount, date, due, note: $('#d-note', el).value.trim(), rate: dir === 'borrowed' ? rate : null, cur: dc, xr: dc ? (rateNow(dc, d?.xr) || null) : null };
       if (edit) { Object.assign(d, obj); commit('Borç güncellendi'); return; }
       const nd = { id: uid(), payments: [], createdAt: Date.now(), ...obj };
       state.debts.push(nd);
@@ -2086,10 +2180,10 @@ function debtSheet(d, draft) {
 function debtPaySheet(d, draft) {
   const left = debtLeft(d);
   openSheet(`<form class="form" id="dpForm" novalidate>
-    <div class="sheet-head"><div><h3>${esc(d.person)}: geri ödeme</h3><p>${d.dir === 'lent' ? 'Sana yapılan ödeme' : 'Senin yaptığın ödeme'} · kalan ${money(left)}</p></div>
+    <div class="sheet-head"><div><h3>${esc(d.person)}: geri ödeme</h3><p>${d.dir === 'lent' ? 'Sana yapılan ödeme' : 'Senin yaptığın ödeme'} · kalan ${dMoney(d, left, true)}</p></div>
       <button type="button" class="icon-btn" data-close aria-label="Kapat">${ICON.close}</button></div>
     ${draft?.heard ? `<p class="note-box">Duyduğum: “${esc(draft.heard)}”.</p>` : ''}
-    <label class="amount-field"><span class="cur">${esc(sym())}</span><input id="dp-amount" inputmode="decimal" autocomplete="off" aria-label="Tutar" value="${amountInputValue(draft?.amount || left)}"></label>
+    <label class="amount-field"><span class="cur" data-noi18n>${esc(dCur(d) ? SYMBOL[d.cur] : sym())}</span><input id="dp-amount" inputmode="decimal" autocomplete="off" aria-label="Tutar" value="${amountInputValue(draft?.amount || left)}"></label>
     <label class="field"><span>Tarih</span><input type="date" id="dp-date" value="${draft?.date || today()}"></label>
     <p class="err" id="dp-err" hidden></p>
     <button type="submit" class="btn primary block">Ödemeyi kaydet</button></form>`, el => {
@@ -2100,7 +2194,7 @@ function debtPaySheet(d, draft) {
       if (!(a > 0)) { const er = $('#dp-err', el); er.textContent = 'Tutarı gir.'; er.hidden = false; return; }
       const p = { id: uid(), amount: Math.min(a, left), date: $('#dp-date', el).value || today() };
       d.payments = [...(d.payments || []), p];
-      commit(debtLeft(d) <= 0 ? `${d.person}: borç kapandı` : `${d.person}: ${money(p.amount)} ödeme kaydedildi`, 'Geri al', () => { d.payments = d.payments.filter(x => x.id !== p.id); commit('Geri alındı'); });
+      commit(debtLeft(d) <= 0 ? `${d.person}: borç kapandı` : `${d.person}: ${dMoney(d, p.amount)} ödeme kaydedildi`, 'Geri al', () => { d.payments = d.payments.filter(x => x.id !== p.id); commit('Geri alındı'); });
     });
   });
 }
@@ -2584,7 +2678,7 @@ function parseCommand(text) {
   if (r) {
     if (r.heard != null) r.heard = String(text || '').trim().replace(/\s+/g, ' ');
     if (r.note) r.note = String(text || '').trim().replace(/\s+/g, ' ').slice(0, 80);
-    if (r.kind === 'tx' && fx.cur && fx.cur !== baseCur()) r.cur = fx.cur;
+    if ((r.kind === 'tx' || r.kind === 'debt') && fx.cur && fx.cur !== baseCur()) r.cur = fx.cur;
   }
   return r;
 }
@@ -3438,6 +3532,7 @@ function syncWidget() {
 }
 function render() {
   rebuildIdx();
+  ensureRates();
   syncWidget();
   paintEye();
   document.documentElement.classList.toggle('simple', !!state.settings.simple);
